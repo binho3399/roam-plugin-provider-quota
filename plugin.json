@@ -3,5 +3,6 @@
 	"name": "binho.provider-quota",
 	"version": "0.1.0",
 	"title": "Provider Quota",
-	"description": "Tracks and displays quota, credit balance, reset windows, and health status for AI model providers in Pi Roam."
+	"description": "Tracks and displays quota, credit balance, reset windows, and health status for AI model providers in Pi Roam.",
+	"requires": ["pi.secrets", "pi.chrome", "pi.commands"]
 }

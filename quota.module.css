@@ -1,0 +1,406 @@
+.chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	block-size: 26px;
+	padding-inline: 8px;
+	border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+	border-radius: 999px;
+	background: var(--semantic-color-background-fill-ghost-neutral, transparent);
+	color: var(--semantic-color-text-primary, CanvasText);
+	font: inherit;
+	font-size: 12px;
+	font-weight: 550;
+	line-height: 1;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.chip:hover,
+.chip[data-popup-open] {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover, ButtonFace);
+}
+.chip:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring, Highlight);
+	outline-offset: 1px;
+}
+.chipLabel {
+	font-variant-numeric: tabular-nums;
+}
+
+.dot {
+	inline-size: 7px;
+	block-size: 7px;
+	border-radius: 50%;
+	flex: none;
+}
+.dotOk {
+	background: light-dark(#15803d, #4ade80);
+}
+.dotWarn {
+	background: light-dark(#b45309, #fbbf24);
+}
+.dotCritical,
+.dotError {
+	background: light-dark(#b91c1c, #f87171);
+}
+.dotUnknown {
+	background: light-dark(#6b7280, #9ca3af);
+}
+
+.panel {
+	box-sizing: border-box;
+	inline-size: min(390px, calc(100vw - 24px));
+	max-block-size: min(560px, var(--available-height, 80dvh));
+	overflow-x: hidden;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	padding: 14px 16px;
+	border-radius: 12px;
+	background: var(--semantic-color-background-surface, Canvas);
+	color: var(--semantic-color-text-primary, CanvasText);
+	border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+	box-shadow: 0 12px 34px #00000024;
+	font-size: 13px;
+}
+
+.header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding-block-end: 10px;
+	border-block-end: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+.heading {
+	margin: 0;
+	font-size: 14px;
+	font-weight: 650;
+}
+.headerActions {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.iconBtn,
+.btn,
+.btnPrimary,
+.btnDanger {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	block-size: 28px;
+	padding-inline: 10px;
+	border-radius: 7px;
+	border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+	background: var(--semantic-color-background-fill-ghost-neutral, transparent);
+	color: var(--semantic-color-text-primary, CanvasText);
+	font: inherit;
+	font-size: 12px;
+	font-weight: 550;
+	cursor: pointer;
+	white-space: nowrap;
+}
+.iconBtn {
+	inline-size: 28px;
+	padding-inline: 0;
+}
+.iconBtn svg,
+.btn svg {
+	inline-size: 15px;
+	block-size: 15px;
+}
+.iconBtn:hover,
+.btn:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover, ButtonFace);
+}
+.btnPrimary {
+	background: light-dark(#111827, #f3f4f6);
+	color: light-dark(#ffffff, #111827);
+	border-color: transparent;
+}
+.btnPrimary:hover {
+	opacity: 0.9;
+}
+.btnDanger {
+	color: light-dark(#b91c1c, #fca5a5);
+	border-color: color-mix(in srgb, currentColor 30%, transparent);
+}
+.btn:disabled,
+.iconBtn:disabled,
+.btnPrimary:disabled,
+.btnDanger:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+
+.empty {
+	padding-block: 18px 8px;
+	text-align: center;
+	display: grid;
+	gap: 8px;
+	justify-items: center;
+}
+.emptyTitle {
+	margin: 0;
+	font-weight: 600;
+}
+.muted {
+	margin: 0;
+	color: var(--semantic-color-text-secondary, GrayText);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.list {
+	display: grid;
+	gap: 10px;
+	margin-block: 12px 0;
+	padding: 0;
+	list-style: none;
+}
+.card {
+	display: grid;
+	gap: 8px;
+	padding: 10px 12px;
+	border-radius: 9px;
+	border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+	background: color-mix(in srgb, currentColor 3%, transparent);
+}
+.cardTop {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-inline-size: 0;
+}
+.cardTitle {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	min-inline-size: 0;
+	font-weight: 600;
+}
+.cardName {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.badge {
+	display: inline-block;
+	padding: 2px 6px;
+	border-radius: 6px;
+	font-size: 11px;
+	font-weight: 550;
+	background: color-mix(in srgb, currentColor 10%, transparent);
+	color: var(--semantic-color-text-secondary, CanvasText);
+	flex: none;
+}
+
+.metricRow {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+.barTrack {
+	display: block;
+	inline-size: 100%;
+	block-size: 6px;
+	border-radius: 999px;
+	background: color-mix(in srgb, currentColor 13%, transparent);
+	overflow: hidden;
+}
+.barFill {
+	display: block;
+	block-size: 100%;
+	border-radius: 999px;
+}
+.barOk {
+	background: light-dark(#15803d, #4ade80);
+}
+.barWarn {
+	background: light-dark(#b45309, #fbbf24);
+}
+.barCritical {
+	background: light-dark(#b91c1c, #f87171);
+}
+
+.windows {
+	display: grid;
+	gap: 6px;
+	padding-block-start: 4px;
+}
+.windowRow {
+	display: grid;
+	gap: 3px;
+}
+.windowMeta {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	gap: 6px;
+	font-size: 11.5px;
+	color: var(--semantic-color-text-secondary, CanvasText);
+	font-variant-numeric: tabular-nums;
+}
+
+.errorText {
+	margin: 0;
+	font-size: 12px;
+	color: light-dark(#b91c1c, #fca5a5);
+	overflow-wrap: anywhere;
+}
+
+.footer {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px;
+	margin-block-start: 12px;
+	padding-block-start: 10px;
+	border-block-start: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+	font-size: 11.5px;
+	color: var(--semantic-color-text-secondary, GrayText);
+}
+
+.settings {
+	display: grid;
+	gap: 12px;
+	margin-block-start: 12px;
+}
+.fieldRow {
+	display: grid;
+	gap: 4px;
+}
+.fieldRow label {
+	font-size: 12px;
+	font-weight: 550;
+}
+.inlineRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.input,
+.select {
+	box-sizing: border-box;
+	inline-size: 100%;
+	min-inline-size: 0;
+	block-size: 30px;
+	padding-inline: 8px;
+	border-radius: 7px;
+	border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+	background: var(--semantic-color-background-surface, Canvas);
+	color: var(--semantic-color-text-primary, CanvasText);
+	font: inherit;
+	font-size: 12.5px;
+}
+.checkboxRow {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12.5px;
+	cursor: pointer;
+}
+.formCard {
+	display: grid;
+	gap: 10px;
+	padding: 12px;
+	border-radius: 9px;
+	border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+	background: color-mix(in srgb, currentColor 3%, transparent);
+}
+.formActions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	margin-block-start: 2px;
+}
+.settingsList {
+	display: grid;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.settingsItem {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 10px;
+	border-radius: 8px;
+	border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+.settingsItemInfo {
+	display: grid;
+	gap: 2px;
+	min-inline-size: 0;
+}
+.settingsItemActions {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex: none;
+}
+.settingsActions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.accountList {
+	display: grid;
+	gap: 8px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.accountItem {
+	display: grid;
+	gap: 5px;
+	padding: 7px 9px;
+	border-radius: 7px;
+	border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+	background: color-mix(in srgb, currentColor 2%, transparent);
+	min-inline-size: 0;
+}
+.accountHeader {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	min-inline-size: 0;
+	font-size: 12px;
+	font-variant-numeric: tabular-nums;
+}
+.accountLabel {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-inline-size: 0;
+	font-weight: 550;
+}
+.planBadge,
+.overageBadge {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: 5px;
+	font-size: 10.5px;
+	font-weight: 550;
+	white-space: nowrap;
+	flex: none;
+}
+.planBadge {
+	background: color-mix(in srgb, currentColor 10%, transparent);
+	color: var(--semantic-color-text-secondary, CanvasText);
+}
+.overageBadge {
+	background: light-dark(#dcfce7, #14532d);
+	color: light-dark(#166534, #bbf7d0);
+}
