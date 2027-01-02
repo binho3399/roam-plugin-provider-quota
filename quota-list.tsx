@@ -7,6 +7,8 @@ import styles from "./quota.module.css";
 import {
 	ADAPTER_LABEL_KEYS,
 	type AdapterLabelKey,
+	formatCompactBytes,
+	formatRelativeTime,
 	formatResetTime,
 	type ResetTimeLabels,
 	statusFromRemainingPct,
@@ -185,40 +187,109 @@ export function QuotaList({ state, busy, onRefresh, onAddFirst }: QuotaListProps
 								<p className={styles.muted}>{provider.enabled ? t("notPolledYet") : provider.baseUrl}</p>
 							) : snap.accounts && snap.accounts.length > 0 ? (
 								<>
-									<ul className={styles.accountList}>
-										{snap.accounts.map((account) => (
-											<li key={account.id} className={styles.accountItem} data-quota-account={account.id}>
-												<div className={styles.accountHeader}>
-													<span className={styles.cardTitle}>
-														<span
-															className={`${styles.dot} ${dotClass(account.status)}`}
-															aria-hidden="true"
-														/>
-														<span className={styles.accountLabel}>{account.label}</span>
-													</span>
-													<span className={styles.headerActions}>
-														{account.planLabel && (
-															<span className={styles.planBadge}>{account.planLabel}</span>
-														)}
-														{account.overageCreditsRemaining !== undefined &&
-															account.overageCreditsRemaining > 0 && (
-																<span className={styles.overageBadge}>
-																	{t("overageCredits")}: {account.overageCreditsRemaining}
-																</span>
-															)}
-														{account.remainingPct !== undefined && (
-															<strong>{Math.round(account.remainingPct)}%</strong>
-														)}
+									{snap.tierSummaries && snap.tierSummaries.length > 0 && (
+										<div className={styles.tierSummaryBar} data-quota-tier-summaries="">
+											{snap.tierSummaries.map((ts) => (
+												<div key={ts.tier} className={styles.tierSummaryRow}>
+													<span className={styles.tierSummaryLabel}>{ts.label}</span>
+													<span className={styles.tierSummaryMeta}>
+														{t("accountsCount", ts.totalAccounts)} ·{" "}
+														{t("tierReadyCount", ts.readyAccounts)}
+														{ts.avgCurrentUsedPct !== undefined
+															? ` · ${t("tierAvgUsed", ts.avgCurrentUsedPct)}`
+															: ""}
 													</span>
 												</div>
+											))}
+										</div>
+									)}
+									<ul className={styles.accountList}>
+										{snap.accounts.map((account) => {
+											const telemetry = account.telemetry;
+											const hasTelemetry = telemetry !== undefined;
+											const relLastUsed = hasTelemetry
+												? formatRelativeTime(telemetry.lastUsedAt)
+												: undefined;
+											const healthPill = hasTelemetry
+												? account.enabled === false
+													? t("statusOff")
+													: telemetry.successRatePct !== undefined
+														? t("okRate", telemetry.successRatePct)
+														: telemetry.ready
+															? t("statusReady")
+															: account.remainingPct !== undefined
+																? `${Math.round(account.remainingPct)}%`
+																: undefined
+												: undefined;
+											return (
+												<li key={account.id} className={styles.accountItem} data-quota-account={account.id}>
+													<div className={styles.accountHeader}>
+														<span className={styles.cardTitle}>
+															<span
+																className={`${styles.dot} ${dotClass(account.status)}`}
+																aria-hidden="true"
+															/>
+															<span className={styles.accountLabel}>{account.label}</span>
+														</span>
+														<span className={styles.headerActions}>
+															{account.planLabel && (
+																<span className={styles.planBadge}>{account.planLabel}</span>
+															)}
+															{hasTelemetry ? (
+																healthPill && <span className={styles.healthPill}>{healthPill}</span>
+															) : (
+																<>
+																	{account.overageCreditsRemaining !== undefined &&
+																		account.overageCreditsRemaining > 0 && (
+																			<span className={styles.overageBadge}>
+																				{t("overageCredits")}: {account.overageCreditsRemaining}
+																			</span>
+																		)}
+																	{account.remainingPct !== undefined && (
+																		<strong>{Math.round(account.remainingPct)}%</strong>
+																	)}
+																</>
+															)}
+														</span>
+													</div>
 
-												{account.windows && account.windows.length > 0 && (
-													<QuotaWindowsList windows={account.windows} resetLabels={resetLabels} />
-												)}
+													{account.modelChips && account.modelChips.length > 0 && (
+														<div className={styles.modelChipsRow} data-quota-model-chips="">
+															{account.modelChips.map((chip) => (
+																<span
+																	key={chip.id}
+																	className={`${styles.modelChip} ${chip.state === "blocked" ? styles.modelChipBlocked : ""}`}
+																>
+																	<span
+																		className={`${styles.modelChipDot} ${chip.state === "verified" ? styles.modelChipDotVerified : chip.state === "blocked" ? styles.modelChipDotBlocked : styles.modelChipDotUnverified}`}
+																		aria-hidden="true"
+																	/>
+																	{chip.label}
+																</span>
+															))}
+														</div>
+													)}
 
-												{account.errorMessage && <p className={styles.errorText}>{account.errorMessage}</p>}
-											</li>
-										))}
+													{account.windows && account.windows.length > 0 && (
+														<QuotaWindowsList windows={account.windows} resetLabels={resetLabels} />
+													)}
+
+													{hasTelemetry && (
+														<div className={styles.telemetryFooter} data-quota-telemetry="">
+															<span>
+																✓ {telemetry.successes} · ✕ {telemetry.failures} ·{" "}
+																{formatCompactBytes(telemetry.outputBytes)}
+															</span>
+															<span>{relLastUsed ?? t("statusIdle")}</span>
+														</div>
+													)}
+
+													{account.errorMessage && (
+														<p className={styles.errorText}>{account.errorMessage}</p>
+													)}
+												</li>
+											);
+										})}
 									</ul>
 									{snap.limit !== undefined && (
 										<QuotaLimitRow

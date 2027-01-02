@@ -379,6 +379,9 @@
 	font-size: 12px;
 	font-variant-numeric: tabular-nums;
 }
+.accountHeader .headerActions {
+	flex: none;
+}
 .accountLabel {
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -403,4 +406,86 @@
 .overageBadge {
 	background: light-dark(#dcfce7, #14532d);
 	color: light-dark(#166534, #bbf7d0);
+}
+
+.tierSummaryBar {
+	display: grid;
+	gap: 4px;
+	padding: 6px 9px;
+	border-radius: 7px;
+	background: color-mix(in srgb, currentColor 4%, transparent);
+	border: 1px solid color-mix(in srgb, currentColor 8%, transparent);
+	font-size: 11px;
+	font-variant-numeric: tabular-nums;
+}
+.tierSummaryRow {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 6px;
+	min-inline-size: 0;
+	flex-wrap: wrap;
+}
+.tierSummaryLabel {
+	font-weight: 600;
+	color: var(--semantic-color-text-primary, CanvasText);
+}
+.tierSummaryMeta {
+	color: var(--semantic-color-text-secondary, GrayText);
+}
+.healthPill {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: 5px;
+	font-size: 10.5px;
+	font-weight: 600;
+	white-space: nowrap;
+	flex: none;
+	background: color-mix(in srgb, currentColor 8%, transparent);
+	color: var(--semantic-color-text-primary, CanvasText);
+}
+.modelChipsRow {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+.modelChip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 1px 5px;
+	border-radius: 4px;
+	font-size: 10.5px;
+	background: color-mix(in srgb, currentColor 6%, transparent);
+	color: var(--semantic-color-text-secondary, CanvasText);
+}
+.modelChipBlocked {
+	opacity: 0.65;
+	text-decoration: line-through;
+}
+.modelChipDot {
+	inline-size: 5px;
+	block-size: 5px;
+	border-radius: 50%;
+	flex: none;
+}
+.modelChipDotVerified {
+	background: light-dark(#15803d, #4ade80);
+}
+.modelChipDotUnverified {
+	background: light-dark(#6b7280, #9ca3af);
+}
+.modelChipDotBlocked {
+	background: light-dark(#b91c1c, #f87171);
+}
+.telemetryFooter {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	min-inline-size: 0;
+	font-size: 10.5px;
+	color: var(--semantic-color-text-secondary, GrayText);
+	font-variant-numeric: tabular-nums;
 }

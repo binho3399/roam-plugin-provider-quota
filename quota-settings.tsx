@@ -6,6 +6,7 @@ import {
 	DEFAULT_ANTHROPIC_URL,
 	DEFAULT_ANTIGRAVITY_ACP_URL,
 	DEFAULT_GEMINI_ADMIN_TOKEN_PATH,
+	DEFAULT_GEMINI_APP2API_URL,
 	DEFAULT_GEMINI_WEB2API_URL,
 	DEFAULT_POLL_INTERVAL_SECONDS,
 	MAX_POLL_INTERVAL_SECONDS,
@@ -24,6 +25,7 @@ type QuickAddLabelKey =
 	| "quickAddChatGptCodex"
 	| "quickAddAnthropic"
 	| "quickAddGeminiWeb2Api"
+	| "quickAddGeminiApp2Api"
 	| "quickAddAntigravityAcp";
 
 type QuickAddPreset = {
@@ -32,6 +34,7 @@ type QuickAddPreset = {
 		| { readonly "data-quota-quick-add-openai-oauth": "" }
 		| { readonly "data-quota-quick-add-anthropic": "" }
 		| { readonly "data-quota-quick-add-gemini": "" }
+		| { readonly "data-quota-quick-add-gemini-app2api": "" }
 		| { readonly "data-quota-quick-add-antigravity-acp": "" };
 	readonly labelKey: QuickAddLabelKey;
 	readonly isConfigured: (provider: ProviderConfig) => boolean;
@@ -74,6 +77,18 @@ const QUICK_ADD_PRESETS: readonly QuickAddPreset[] = [
 			adapter: "gemini-web2api",
 			baseUrl: DEFAULT_GEMINI_WEB2API_URL,
 			adminTokenPath: DEFAULT_GEMINI_ADMIN_TOKEN_PATH,
+			enabled: true,
+		},
+	},
+	{
+		key: "gemini-app2api",
+		dataAttrs: { "data-quota-quick-add-gemini-app2api": "" },
+		labelKey: "quickAddGeminiApp2Api",
+		isConfigured: (p) => p.adapter === "gemini-app2api",
+		input: {
+			name: "Gemini App2API",
+			adapter: "gemini-app2api",
+			baseUrl: DEFAULT_GEMINI_APP2API_URL,
 			enabled: true,
 		},
 	},

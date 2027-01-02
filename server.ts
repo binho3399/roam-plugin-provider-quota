@@ -59,7 +59,7 @@ export function clampPollInterval(seconds: unknown): number {
 }
 
 export function migrateConfig(old: unknown, from: number): Static<typeof StoredConfig> {
-	if (from === 1 || from === 2 || from === 3) {
+	if (from === 1 || from === 2 || from === 3 || from === 4) {
 		const prev = (old !== null && typeof old === "object" ? old : {}) as Partial<Static<typeof StoredConfig>>;
 		return {
 			pollIntervalSeconds: clampPollInterval(prev.pollIntervalSeconds),
@@ -71,7 +71,7 @@ export function migrateConfig(old: unknown, from: number): Static<typeof StoredC
 
 const ConfigDocument = providerQuotaPlugin.document("config", {
 	schema: StoredConfig,
-	version: 4,
+	version: 5,
 	persist: true,
 	checkpointWhen: () => true,
 	initial: () => ({

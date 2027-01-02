@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import {
 	DEFAULT_ANTIGRAVITY_ACP_URL,
 	DEFAULT_GEMINI_ADMIN_TOKEN_PATH,
+	DEFAULT_GEMINI_APP2API_URL,
 	DEFAULT_GEMINI_WEB2API_URL,
 	type OpenAiAuthMode,
 	type ProviderAdapterType,
@@ -15,7 +16,11 @@ import { messages } from "./messages.ts";
 import styles from "./quota.module.css";
 import { ADAPTER_LABEL_KEYS, defaultBaseUrlFor, PROVIDER_ADAPTERS } from "./quota-format.ts";
 
-type SecretPlaceholderKey = "secretPlaceholderNew" | "secretPlaceholderOptional" | "secretPlaceholderOauthAuto";
+type SecretPlaceholderKey =
+	| "secretPlaceholderNew"
+	| "secretPlaceholderOptional"
+	| "secretPlaceholderOauthAuto"
+	| "secretPlaceholderAdminPassword";
 
 type AdapterFormCapabilities = {
 	readonly showBaseUrl: boolean;
@@ -67,6 +72,15 @@ const ADAPTER_FORM_CAPABILITIES: Record<ProviderAdapterType, AdapterFormCapabili
 		supportsAdminTokenPath: true,
 		supportsSecret: true,
 		secretPlaceholder: "secretPlaceholderOptional",
+	},
+	"gemini-app2api": {
+		showBaseUrl: true,
+		resetBaseUrl: DEFAULT_GEMINI_APP2API_URL,
+		supportsAuthMode: false,
+		supportsCheckQuota: false,
+		supportsAdminTokenPath: false,
+		supportsSecret: true,
+		secretPlaceholder: "secretPlaceholderAdminPassword",
 	},
 	"antigravity-acp": {
 		showBaseUrl: false,

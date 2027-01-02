@@ -170,7 +170,7 @@ test("server facet: pi.secrets round-trip, clearSecret, deleteProvider, setPollI
 	}, context);
 });
 
-test("migrateConfig: v1, v2, and v3 -> v4 preserve providers, clamp pollIntervalSeconds, fall back to default, and reject unsupported versions", () => {
+test("migrateConfig: v1, v2, v3, and v4 -> v5 preserve providers, clamp pollIntervalSeconds, fall back to default, and reject unsupported versions", () => {
 	const providers = [
 		{
 			id: "p-1",
@@ -182,7 +182,7 @@ test("migrateConfig: v1, v2, and v3 -> v4 preserve providers, clamp pollInterval
 		},
 	];
 
-	for (const fromVersion of [1, 2, 3]) {
+	for (const fromVersion of [1, 2, 3, 4]) {
 		const clampedLow = migrateConfig({ pollIntervalSeconds: 3, providers }, fromVersion);
 		assert.equal(clampedLow.pollIntervalSeconds, MIN_POLL_INTERVAL_SECONDS);
 		assert.deepEqual(clampedLow.providers, providers);
@@ -245,5 +245,80 @@ test("server facet: saveProvider with empty or whitespace id generates a valid n
 		assert.notEqual(secondId.trim(), "");
 		assert.match(secondId, uuidPattern);
 		assert.notEqual(secondId, firstId);
+	}, context);
+});
+
+test("server facet: saves gemini-app2api provider and polls accounts via session cookie", async (t) => {
+	const mockApp2Api = createServer((req, res) => {
+		res.setHeader("content-type", "application/json");
+		if (req.url === "/admin/api/session") {
+			res.setHeader("set-cookie", "gateway_admin=srv-cookie; HttpOnly; SameSite=Strict; Path=/admin");
+			res.end(JSON.stringify({ authenticated: true, csrf: "csrf-1", authRequired: false }));
+			return;
+		}
+		if (req.url === "/admin/api/accounts") {
+			if (req.headers.cookie !== "gateway_admin=srv-cookie") {
+				res.statusCode = 401;
+				res.end(JSON.stringify({ error: "unauthorized" }));
+				return;
+			}
+			res.end(
+				JSON.stringify({
+					accounts: [
+						{
+							id: "a1",
+							label: "user@example.com",
+							enabled: true,
+							status: "ready",
+							authenticationStatus: "signed_in",
+							routingEligible: true,
+							subscription: { tier: "pro" },
+							requests: 10,
+							successes: 10,
+							failures: 0,
+							quota: {
+								usageRows: [
+									{ groupType: 1, label: "Current usage", providerPercent: 15, percentMeaning: "used" },
+								],
+							},
+						},
+					],
+				}),
+			);
+			return;
+		}
+		res.statusCode = 404;
+		res.end(JSON.stringify({ error: "not found" }));
+	});
+	await new Promise<void>((resolve) => mockApp2Api.listen(0, "127.0.0.1", resolve));
+	t.after(() => new Promise<void>((resolve) => mockApp2Api.close(() => resolve())));
+	const addr = mockApp2Api.address();
+	assert.ok(addr && typeof addr === "object");
+	const app2ApiUrl = `http://127.0.0.1:${addr.port}`;
+
+	const fixture = await mkdtemp(join(tmpdir(), "roam-provider-quota-app2api-"));
+	t.after(() => rm(fixture, { recursive: true, force: true }));
+	await copyPluginFixture(fixture);
+	const srv = await testServer({ plugins: [fixture] }, context);
+	t.after(() => srv.close(context));
+
+	const me = await owner(srv, context);
+	const client = await srv.client(me, context);
+	await client.root(async (ctx) => {
+		const quota = await ctx.get(ProviderQuota, {});
+		const state = await quota.saveProvider(
+			{
+				name: "Gemini App2API",
+				adapter: "gemini-app2api",
+				baseUrl: app2ApiUrl,
+				enabled: true,
+			},
+			ctx,
+		);
+		assert.equal(state.providers[0]?.adapter, "gemini-app2api");
+		const snap = state.snapshots[0];
+		assert.equal(snap?.status, "ok");
+		assert.equal(snap?.remainingPct, 85);
+		assert.equal(snap?.accounts?.[0]?.label, "u***@example.com");
 	}, context);
 });

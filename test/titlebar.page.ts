@@ -371,3 +371,163 @@ test("gemini-web2api multi-account card renders plan badges, overage credits, wo
 		await page.close(context);
 	}
 });
+
+test("gemini-app2api multi-account card renders tier summary, redacted email, model chips, telemetry, and windows with zero overflow", async (t) => {
+	const mockApp2Api = createServer((req, res) => {
+		res.setHeader("content-type", "application/json");
+		if (req.url === "/admin/api/session") {
+			res.setHeader("set-cookie", "gateway_admin=page-sess-cookie; HttpOnly; SameSite=Strict; Path=/admin");
+			res.end(JSON.stringify({ authenticated: true, csrf: "csrf-secret", authRequired: false }));
+			return;
+		}
+		if (req.url === "/admin/api/accounts") {
+			if (req.headers.cookie !== "gateway_admin=page-sess-cookie") {
+				res.statusCode = 401;
+				res.end(JSON.stringify({ error: "unauthorized" }));
+				return;
+			}
+			res.end(
+				JSON.stringify({
+					accounts: [
+						{
+							id: "acc-1",
+							label: "binho@gmail.com",
+							enabled: true,
+							status: "ready",
+							authenticationStatus: "signed_in",
+							routingEligible: true,
+							subscription: { tier: "pro" },
+							requests: 20,
+							successes: 19,
+							failures: 1,
+							lastUsedAt: Date.now() - 120_000,
+							modelTelemetry: {
+								"gemini-neon": { outputBytes: 12_000 },
+								"gemini-auto": { outputBytes: 2_254 },
+							},
+							modelStates: {
+								"gemini-neon": { state: "verified" },
+								"gemini-carbon": { state: "unverified" },
+								"gemini-helium": { state: "rejected" },
+							},
+							planExcludedModels: ["gemini-auto"],
+							quota: {
+								usageRows: [
+									{
+										groupType: 1,
+										label: "Current usage",
+										providerPercent: 2,
+										percentMeaning: "used",
+										providerTimestamp: new Date(Date.now() + 3_600_000).toISOString(),
+									},
+									{
+										groupType: 2,
+										label: "Weekly limit",
+										providerPercent: 15,
+										percentMeaning: "used",
+										providerTimestamp: new Date(Date.now() + 86_400_000).toISOString(),
+									},
+								],
+							},
+						},
+						{
+							id: "acc-2",
+							label: "second@gmail.com",
+							enabled: true,
+							status: "ready",
+							authenticationStatus: "signed_in",
+							routingEligible: true,
+							subscription: { tier: "pro" },
+							requests: 0,
+							successes: 0,
+							failures: 0,
+							quota: {
+								usageRows: [
+									{ groupType: 1, label: "Current usage", providerPercent: 1, percentMeaning: "used" },
+								],
+							},
+						},
+					],
+				}),
+			);
+			return;
+		}
+		res.statusCode = 404;
+		res.end(JSON.stringify({ error: "not found" }));
+	});
+	await new Promise<void>((resolve) => mockApp2Api.listen(0, "127.0.0.1", resolve));
+	t.after(() => new Promise<void>((resolve) => mockApp2Api.close(() => resolve())));
+	const address = mockApp2Api.address();
+	assert.ok(address && typeof address === "object");
+	const mockUrl = `http://127.0.0.1:${address.port}`;
+
+	const fixture = await mkdtemp(join(tmpdir(), "roam-provider-quota-app2api-page-"));
+	t.after(() => rm(fixture, { recursive: true, force: true }));
+	await copyPluginFixture(fixture);
+	const page = await openPage(
+		{
+			plugins: [fixture],
+			as: owner,
+			viewport: { width: 1280, height: 900, phone: false },
+		},
+		context,
+	);
+	try {
+		await page.open("/");
+		await page.browser.wait("Boolean(document.querySelector('[data-title-bar] [data-provider-quota-chip]'))");
+		await page.browser.click("[data-title-bar] [data-provider-quota-chip]");
+		await page.browser.wait("Boolean(document.querySelector('[data-provider-quota-panel]'))");
+		await page.browser.click("[data-quota-settings-btn]");
+		await page.browser.wait("Boolean(document.querySelector('[data-quota-quick-add-gemini-app2api]'))");
+
+		await page.browser.click("[data-quota-add-btn]");
+		await page.browser.wait("Boolean(document.querySelector('[data-quota-provider-form]'))");
+		await page.browser.evaluate(
+			`(() => {
+				const form = document.querySelector('[data-quota-provider-form]');
+				const setInput = (el, val) => {
+					const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+					Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, val);
+					el.dispatchEvent(new Event('input', { bubbles: true }));
+					el.dispatchEvent(new Event('change', { bubbles: true }));
+				};
+				setInput(form.querySelector('select'), 'gemini-app2api');
+				setInput(form.querySelector('input[type="text"]'), 'Gemini App2API');
+				setInput(form.querySelector('input[type="url"]'), ${JSON.stringify(mockUrl)});
+			})()`,
+		);
+		await page.browser.click('[data-quota-provider-form] button[type="submit"]');
+		await page.browser.wait("!document.querySelector('[data-quota-provider-form]')");
+
+		await page.browser.click("[data-quota-back-btn]");
+		await page.browser.wait(
+			"Array.from(document.querySelectorAll('[data-quota-provider]')).some((card) => (card.textContent ?? '').includes('Gemini App2API') && card.querySelectorAll('[data-quota-account]').length === 2)",
+		);
+
+		const panelText = await page.browser.evaluate<string>(
+			"document.querySelector('[data-provider-quota-panel]').textContent",
+		);
+		assert.match(panelText, /Google AI Pro/);
+		assert.match(panelText, /2 accounts · 2 ready · Avg 1\.5%/);
+		assert.match(panelText, /b\*\*\*@gmail\.com/);
+		assert.match(panelText, /s\*\*\*@gmail\.com/);
+		assert.equal(panelText.includes("binho@gmail.com"), false, "Raw email must never appear in UI");
+		assert.equal(panelText.includes("page-sess-cookie"), false, "Session cookie must never appear in UI");
+		assert.match(panelText, /95% OK/);
+		assert.match(panelText, /13\.9 KB/);
+		assert.match(panelText, /Idle/);
+
+		const overflow = await page.browser.evaluate<{
+			docScrollW: number;
+			docClientW: number;
+			panelScrollW: number;
+			panelClientW: number;
+		}>(
+			"(() => { const p = document.querySelector('[data-provider-quota-panel]'); return { docScrollW: document.documentElement.scrollWidth, docClientW: document.documentElement.clientWidth, panelScrollW: p.scrollWidth, panelClientW: p.clientWidth }; })()",
+		);
+		assert.ok(overflow.docScrollW <= overflow.docClientW);
+		assert.ok(overflow.panelScrollW <= overflow.panelClientW);
+	} finally {
+		await page.close(context);
+	}
+});

@@ -3,6 +3,7 @@
 import {
 	DEFAULT_ANTHROPIC_URL,
 	DEFAULT_ANTIGRAVITY_ACP_URL,
+	DEFAULT_GEMINI_APP2API_URL,
 	DEFAULT_GEMINI_WEB2API_URL,
 	type OpenAiAuthMode,
 	type ProviderAdapterType,
@@ -15,6 +16,7 @@ export const PROVIDER_ADAPTERS: readonly ProviderAdapterType[] = [
 	"anthropic",
 	"radius",
 	"gemini-web2api",
+	"gemini-app2api",
 	"antigravity-acp",
 	"custom-health",
 ];
@@ -24,6 +26,7 @@ export type AdapterLabelKey =
 	| "adapterAnthropic"
 	| "adapterRadius"
 	| "adapterGeminiWeb2Api"
+	| "adapterGeminiApp2Api"
 	| "adapterAntigravityAcp"
 	| "adapterCustomHealth";
 
@@ -32,6 +35,7 @@ export const ADAPTER_LABEL_KEYS: Record<ProviderAdapterType, AdapterLabelKey> = 
 	anthropic: "adapterAnthropic",
 	radius: "adapterRadius",
 	"gemini-web2api": "adapterGeminiWeb2Api",
+	"gemini-app2api": "adapterGeminiApp2Api",
 	"antigravity-acp": "adapterAntigravityAcp",
 	"custom-health": "adapterCustomHealth",
 };
@@ -73,6 +77,8 @@ export function defaultBaseUrlFor(adapter: ProviderAdapterType, authMode?: OpenA
 			return "https://api.radius.dev";
 		case "gemini-web2api":
 			return DEFAULT_GEMINI_WEB2API_URL;
+		case "gemini-app2api":
+			return DEFAULT_GEMINI_APP2API_URL;
 		case "antigravity-acp":
 			return DEFAULT_ANTIGRAVITY_ACP_URL;
 		case "custom-health":
@@ -176,4 +182,33 @@ export function formatResetTime(
 	const days = Math.floor(totalHours / 24);
 	const remHours = totalHours % 24;
 	return labels.days(days, remHours);
+}
+
+/** Formats a byte count compactly (e.g. 0 -> "0 B", 512 -> "512 B", 14254 -> "13.9 KB", 1048576 -> "1.0 MB"). */
+export function formatCompactBytes(bytes: number): string {
+	if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+	if (bytes < 1024) return `${Math.round(bytes)} B`;
+	const units = ["KB", "MB", "GB", "TB"];
+	let value = bytes / 1024;
+	let unitIndex = 0;
+	while (value >= 1024 && unitIndex < units.length - 1) {
+		value /= 1024;
+		unitIndex++;
+	}
+	return `${value.toFixed(1)} ${units[unitIndex]}`;
+}
+
+/** Formats an ISO timestamp as a compact relative past time (e.g. "<1m ago", "10m ago", "2h ago", "3d ago"). */
+export function formatRelativeTime(iso: string | undefined, nowMs = Date.now()): string | undefined {
+	if (!iso) return undefined;
+	const targetMs = Date.parse(iso);
+	if (!Number.isFinite(targetMs)) return undefined;
+	const diffSec = Math.max(0, Math.floor((nowMs - targetMs) / 1000));
+	if (diffSec < 60) return "<1m ago";
+	const diffMin = Math.floor(diffSec / 60);
+	if (diffMin < 60) return `${diffMin}m ago`;
+	const diffHours = Math.floor(diffMin / 60);
+	if (diffHours < 24) return `${diffHours}h ago`;
+	const diffDays = Math.floor(diffHours / 24);
+	return `${diffDays}d ago`;
 }

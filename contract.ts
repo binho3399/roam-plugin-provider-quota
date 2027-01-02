@@ -23,6 +23,7 @@ export const DEFAULT_POLL_INTERVAL_SECONDS = 180;
 export const MIN_POLL_INTERVAL_SECONDS = 15;
 export const MAX_POLL_INTERVAL_SECONDS = 86_400;
 export const DEFAULT_GEMINI_WEB2API_URL = "http://127.0.0.1:18990";
+export const DEFAULT_GEMINI_APP2API_URL = "http://127.0.0.1:18989";
 export const DEFAULT_GEMINI_ADMIN_TOKEN_PATH = "~/.gemini-web2api-go/admin-token.txt";
 export const DEFAULT_ANTIGRAVITY_ACP_URL = "local://antigravity-acp";
 export const DEFAULT_ANTHROPIC_URL = "https://api.anthropic.com";
@@ -46,6 +47,7 @@ export const ProviderAdapterType = union([
 	lit("anthropic"),
 	lit("radius"),
 	lit("gemini-web2api"),
+	lit("gemini-app2api"),
 	lit("antigravity-acp"),
 	lit("custom-health"),
 ]);
@@ -68,6 +70,36 @@ export const ProviderConfig = obj({
 });
 export type ProviderConfig = Static<typeof ProviderConfig>;
 
+export const AccountModelState = union([lit("verified"), lit("unverified"), lit("blocked")]);
+export type AccountModelState = Static<typeof AccountModelState>;
+
+export const AccountModelChip = obj({
+	id: str(),
+	label: str(),
+	state: AccountModelState,
+});
+export type AccountModelChip = Static<typeof AccountModelChip>;
+
+export const AccountTelemetrySummary = obj({
+	requests: num(),
+	successes: num(),
+	failures: num(),
+	outputBytes: num(),
+	successRatePct: opt(num()),
+	lastUsedAt: opt(str()),
+	ready: bool(),
+});
+export type AccountTelemetrySummary = Static<typeof AccountTelemetrySummary>;
+
+export const QuotaTierSummary = obj({
+	tier: str(),
+	label: str(),
+	totalAccounts: num(),
+	readyAccounts: num(),
+	avgCurrentUsedPct: opt(num()),
+});
+export type QuotaTierSummary = Static<typeof QuotaTierSummary>;
+
 export const ProviderAccountQuota = obj({
 	id: str(),
 	label: str(),
@@ -78,6 +110,9 @@ export const ProviderAccountQuota = obj({
 	overageCreditsRemaining: opt(num()),
 	windows: opt(arr(QuotaWindow)),
 	errorMessage: opt(str()),
+	enabled: opt(bool()),
+	modelChips: opt(arr(AccountModelChip)),
+	telemetry: opt(AccountTelemetrySummary),
 });
 export type ProviderAccountQuota = Static<typeof ProviderAccountQuota>;
 
@@ -94,6 +129,7 @@ export const ProviderQuotaSnapshot = obj({
 	resetAt: opt(str()),
 	windows: opt(arr(QuotaWindow)),
 	accounts: opt(arr(ProviderAccountQuota)),
+	tierSummaries: opt(arr(QuotaTierSummary)),
 	updatedAt: str(),
 	errorMessage: opt(str()),
 });

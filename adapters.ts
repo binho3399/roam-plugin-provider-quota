@@ -17,6 +17,7 @@ import { fetchAnthropicQuota } from "./anthropic.ts";
 import type { LocalAnthropicAuth } from "./anthropic-auth.ts";
 import { fetchAntigravityAcpQuota } from "./antigravity-acp.ts";
 import type { OpenAiAuthMode, ProviderConfig, ProviderQuotaSnapshot, QuotaStatus, QuotaWindow } from "./contract.ts";
+import { fetchGeminiApp2ApiQuota } from "./gemini-app2api.ts";
 import { fetchGeminiWeb2Api } from "./gemini-web2api.ts";
 import { type LocalOpenAiCodexAuth, readLocalOpenAiCodexAuth } from "./openai-codex-auth.ts";
 import {
@@ -30,6 +31,7 @@ import {
 export type { FetchLike } from "./adapter-helpers.ts";
 export { fetchAnthropicQuota, parseAnthropicUsage } from "./anthropic.ts";
 export { fetchAntigravityAcpQuota } from "./antigravity-acp.ts";
+export { fetchGeminiApp2ApiQuota, parseGeminiApp2ApiAccounts, redactLabel } from "./gemini-app2api.ts";
 export { assertSafeServerUrl, inferPlanLabel, mapTierToPlanLabel, parseGeminiWeb2ApiQuota } from "./gemini-web2api.ts";
 export {
 	aggregateStatus,
@@ -599,6 +601,8 @@ export async function fetchProviderQuota(
 				return await fetchRadius(config, secret, fetchFn, options);
 			case "gemini-web2api":
 				return await fetchGeminiWeb2Api(config, secret, fetchFn, options);
+			case "gemini-app2api":
+				return await fetchGeminiApp2ApiQuota(config, secret, fetchFn, options);
 			case "antigravity-acp":
 				return await fetchAntigravityAcpQuota(config, {
 					...(options?.nowMs !== undefined ? { now: options.nowMs } : {}),

@@ -17,6 +17,7 @@ import {
 	parseOpenAiApiKeyBilling,
 	parseOpenAiOauthUsage,
 	parseRadiusQuota,
+	redactLabel,
 } from "../adapters.ts";
 import { readLocalAnthropicAuth } from "../anthropic-auth.ts";
 import { DEFAULT_ANTHROPIC_URL, DEFAULT_ANTIGRAVITY_ACP_URL, type ProviderConfig } from "../contract.ts";
@@ -50,6 +51,7 @@ test("defaultBaseUrlFor returns pure browser-safe defaults", () => {
 	assert.equal(defaultBaseUrlFor("anthropic"), DEFAULT_ANTHROPIC_URL);
 	assert.equal(defaultBaseUrlFor("radius"), "https://api.radius.dev");
 	assert.equal(defaultBaseUrlFor("gemini-web2api"), "http://127.0.0.1:18990");
+	assert.equal(defaultBaseUrlFor("gemini-app2api"), "http://127.0.0.1:18989");
 	assert.equal(defaultBaseUrlFor("antigravity-acp"), DEFAULT_ANTIGRAVITY_ACP_URL);
 	assert.equal(defaultBaseUrlFor("custom-health"), "http://127.0.0.1:8083");
 });
@@ -1484,4 +1486,315 @@ test("fetchAnthropicQuota handles valid response, 401 expired token, missing tok
 	assert.equal(fetchCalled, false);
 	assert.equal(insecureSnap.status, "error");
 	assert.match(insecureSnap.errorMessage ?? "", /insecure/i);
+});
+
+test("redactLabel masks all email tokens while preserving non-email handles", () => {
+	assert.equal(redactLabel(undefined, 2), "Account #2");
+	assert.equal(redactLabel("   ", 3), "Account #3");
+	assert.equal(redactLabel("@ops alice@example.com", 1), "@ops a***@example.com");
+	assert.equal(redactLabel("a@b.com / c@d.com", 1), "a***@b.com / c***@d.com");
+	assert.equal(redactLabel("Alice <alice@example.com>", 1), "Alice <a***@example.com>");
+});
+
+test("fetchGeminiApp2ApiQuota handles loopback session bootstrap, login with secret, missing secret, email redaction, and tier summaries", async () => {
+	const cfg = makeConfig({
+		adapter: "gemini-app2api",
+		name: "Gemini App2API",
+		baseUrl: "http://127.0.0.1:18989",
+		hasSecret: false,
+	});
+
+	// 1. Loopback auto-bootstrap via GET /admin/api/session -> forwards Cookie to /admin/api/accounts
+	let seenAccountsCookie = "";
+	let seenSessionSecFetch = "";
+	const seenRedirects: string[] = [];
+	const bootstrapSnap = await fetchProviderQuota(
+		cfg,
+		undefined,
+		async (input, init) => {
+			const url = String(input);
+			const headers = new Headers(init?.headers);
+			seenRedirects.push(init?.redirect ?? "");
+			if (url.endsWith("/admin/api/session")) {
+				seenSessionSecFetch = headers.get("sec-fetch-site") ?? "";
+				return new Response(
+					JSON.stringify({ authenticated: true, csrf: "secret-csrf-token", authRequired: false }),
+					{
+						status: 200,
+						headers: {
+							"content-type": "application/json",
+							"set-cookie":
+								"gateway_admin=sess-cookie-123; HttpOnly; SameSite=Strict; Path=/admin; Max-Age=28800",
+						},
+					},
+				);
+			}
+			if (url.endsWith("/admin/api/accounts")) {
+				seenAccountsCookie = headers.get("cookie") ?? "";
+				return jsonResponse({
+					accounts: [
+						{
+							id: "acc-1",
+							label: "alice.smith@gmail.com",
+							enabled: true,
+							status: "ready",
+							authenticationStatus: "signed_in",
+							routingEligible: true,
+							subscription: { tier: "pro" },
+							requests: 20,
+							successes: 19,
+							failures: 1,
+							lastUsedAt: NOW_MS - 600_000,
+							modelTelemetry: {
+								"gemini-neon": { outputBytes: 10_000 },
+								"gemini-auto": { outputBytes: 4_254 },
+							},
+							modelStates: {
+								"gemini-neon": { state: "verified" },
+								"gemini-carbon": { state: "unverified" },
+								"gemini-helium": { state: "rejected" },
+							},
+							planExcludedModels: ["gemini-auto"],
+							quota: {
+								usageRows: [
+									{
+										groupType: 1,
+										label: "Current usage",
+										providerPercent: 12,
+										percentMeaning: "used",
+										providerTimestamp: "2026-12-28T16:00:00.000Z",
+									},
+									{
+										groupType: 2,
+										label: "Weekly limit",
+										providerPercent: 35,
+										percentMeaning: "used",
+										providerTimestamp: "2027-01-02T12:00:00.000Z",
+									},
+								],
+							},
+						},
+						{
+							id: "acc-2",
+							label: "bob@gmail.com",
+							enabled: true,
+							status: "ready",
+							authenticationStatus: "signed_in",
+							routingEligible: true,
+							routingEligibilityByModel: { "gemini-carbon": false },
+							subscription: { tier: "pro" },
+							requests: 0,
+							successes: 0,
+							failures: 0,
+							lastUsedAt: 9e15,
+							quota: {
+								usageRows: [
+									{ groupType: 1, label: "Current usage", percent: 3, percentMeaning: "used" },
+									{ groupType: 2, label: "Weekly limit", providerPercent: 90, percentMeaning: "remaining" },
+									{ label: "Extra", providerPercent: 50, percentMeaning: "unspecified" },
+								],
+							},
+						},
+						{
+							id: "acc-3",
+							label: "disabled@gmail.com",
+							enabled: false,
+							status: "disabled",
+							authenticationStatus: "signed_in",
+							subscription: { tier: "pro" },
+							quota: {
+								usageRows: [
+									{ groupType: 1, label: "Current usage", providerPercent: 99, percentMeaning: "used" },
+								],
+							},
+						},
+						{
+							id: "acc-4",
+							label: "expired@gmail.com",
+							enabled: true,
+							status: "login_required",
+							authenticationStatus: "login_required",
+							subscription: { tier: "pro" },
+							lastError: { code: "AUTH_EXPIRED" },
+							quota: {
+								usageRows: [
+									{ groupType: 1, label: "Current usage", providerPercent: 25, percentMeaning: "used" },
+								],
+							},
+						},
+					],
+				});
+			}
+			throw new Error(`Unexpected URL: ${url}`);
+		},
+		{ nowMs: NOW_MS },
+	);
+
+	assert.deepEqual(seenRedirects, ["error", "error"]);
+	assert.equal(seenSessionSecFetch, "same-origin");
+	assert.equal(seenAccountsCookie, "gateway_admin=sess-cookie-123");
+	assert.equal(bootstrapSnap.status, "error");
+	// Disabled account (1% remaining) must NOT drag down top-level remainingPct (lowest active is acc-1 at 65% weekly)
+	assert.equal(bootstrapSnap.remainingPct, 65);
+	assert.equal(bootstrapSnap.accounts?.length, 4);
+
+	const serialized = JSON.stringify(bootstrapSnap);
+	assert.equal(serialized.includes("alice.smith@gmail.com"), false, "Raw email must be redacted");
+	assert.equal(serialized.includes("sess-cookie-123"), false, "Cookie must never appear in snapshot");
+	assert.equal(serialized.includes("secret-csrf-token"), false, "CSRF token must never appear in snapshot");
+
+	const acc1 = bootstrapSnap.accounts?.[0];
+	assert.equal(acc1?.label, "a***@gmail.com");
+	assert.equal(acc1?.planLabel, "Pro");
+	assert.equal(acc1?.remainingPct, 65);
+	assert.equal(acc1?.windows?.[0]?.label, "Now");
+	assert.equal(acc1?.windows?.[0]?.remainingPct, 88);
+	assert.equal(acc1?.windows?.[1]?.label, "Week");
+	assert.equal(acc1?.windows?.[1]?.remainingPct, 65);
+	assert.equal(acc1?.telemetry?.outputBytes, 14_254);
+	assert.equal(acc1?.telemetry?.successRatePct, 95);
+	assert.equal(acc1?.telemetry?.lastUsedAt, new Date(NOW_MS - 600_000).toISOString());
+	assert.deepEqual(
+		acc1?.modelChips?.map((c) => [c.label, c.state]),
+		[
+			["neon", "verified"],
+			["carbon", "unverified"],
+			["helium", "blocked"],
+			["auto", "blocked"],
+		],
+	);
+
+	const acc2 = bootstrapSnap.accounts?.[1];
+	assert.equal(acc2?.windows?.[0]?.remainingPct, 97);
+	assert.equal(acc2?.windows?.[1]?.remainingPct, 90);
+	assert.equal(acc2?.windows?.[2]?.remainingPct, undefined);
+	assert.equal(acc2?.telemetry?.lastUsedAt, undefined);
+	assert.equal(acc2?.modelChips?.find((c) => c.label === "carbon")?.state, "blocked");
+
+	const acc3 = bootstrapSnap.accounts?.[2];
+	assert.equal(acc3?.status, "unknown");
+	assert.equal(acc3?.enabled, false);
+	const acc4 = bootstrapSnap.accounts?.[3];
+	assert.equal(acc4?.status, "error");
+	assert.equal(acc4?.errorMessage, "AUTH_EXPIRED");
+
+	// Pro tier summary: 4 total, 2 ready, avgCurrentUsedPct = (12 + 3) / 2 = 7.5 (excludes disabled & login_required)
+	assert.equal(bootstrapSnap.tierSummaries?.length, 1);
+	assert.deepEqual(bootstrapSnap.tierSummaries?.[0], {
+		tier: "pro",
+		label: "Google AI Pro",
+		totalAccounts: 4,
+		readyAccounts: 2,
+		avgCurrentUsedPct: 7.5,
+	});
+
+	// 2. authRequired: true with secret -> calls POST /admin/api/login then GET /admin/api/accounts
+	let loginCalled = false;
+	let postLoginCookie = "";
+	const loginRedirects: string[] = [];
+	const loginSnap = await fetchProviderQuota(
+		{ ...cfg, hasSecret: true },
+		"my-admin-pass",
+		async (input, init) => {
+			const url = String(input);
+			const headers = new Headers(init?.headers);
+			loginRedirects.push(init?.redirect ?? "");
+			if (url.endsWith("/admin/api/session")) {
+				return jsonResponse({ authenticated: false, authRequired: true });
+			}
+			if (url.endsWith("/admin/api/login")) {
+				loginCalled = true;
+				assert.equal(headers.get("origin"), "http://127.0.0.1:18989");
+				assert.equal(headers.get("sec-fetch-site"), "same-origin");
+				assert.equal(init?.body, JSON.stringify({ password: "my-admin-pass" }));
+				return new Response(JSON.stringify({ ok: true }), {
+					status: 200,
+					headers: { "set-cookie": "gateway_admin=logged-in-cookie; Path=/admin; HttpOnly" },
+				});
+			}
+			if (url.endsWith("/admin/api/accounts")) {
+				postLoginCookie = headers.get("cookie") ?? "";
+				return jsonResponse({ accounts: [] });
+			}
+			throw new Error(`Unexpected URL: ${url}`);
+		},
+		{ nowMs: NOW_MS },
+	);
+	assert.equal(loginCalled, true);
+	assert.deepEqual(loginRedirects, ["error", "error", "error"]);
+	assert.equal(postLoginCookie, "gateway_admin=logged-in-cookie");
+	assert.equal(loginSnap.status, "ok");
+	assert.equal(JSON.stringify(loginSnap).includes("my-admin-pass"), false);
+
+	// 3. Already authenticated session with secret configured -> does NOT call POST /admin/api/login
+	let redundantLoginCalled = false;
+	const alreadyAuthSnap = await fetchProviderQuota(
+		{ ...cfg, hasSecret: true },
+		"my-admin-pass",
+		async (input) => {
+			const url = String(input);
+			if (url.endsWith("/admin/api/session")) {
+				return new Response(JSON.stringify({ authenticated: true, authRequired: true }), {
+					status: 200,
+					headers: { "set-cookie": "gateway_admin=existing-sess; Path=/admin" },
+				});
+			}
+			if (url.endsWith("/admin/api/login")) {
+				redundantLoginCalled = true;
+			}
+			if (url.endsWith("/admin/api/accounts")) {
+				return jsonResponse({ accounts: [] });
+			}
+			throw new Error(`Unexpected URL: ${url}`);
+		},
+		{ nowMs: NOW_MS },
+	);
+	assert.equal(redundantLoginCalled, false);
+	assert.equal(alreadyAuthSnap.status, "ok");
+
+	// 4. Non-2xx /admin/api/session returns error immediately
+	const badSessionSnap = await fetchProviderQuota(
+		cfg,
+		undefined,
+		async () => jsonResponse({ error: "forbidden" }, 403),
+		{ nowMs: NOW_MS },
+	);
+	assert.equal(badSessionSnap.status, "error");
+	assert.match(badSessionSnap.errorMessage ?? "", /Session endpoint failed \(HTTP 403\)/);
+
+	// 5. authRequired: true without secret -> returns status "error" without calling /admin/api/accounts
+	let accountsCalledWhenMissingSecret = false;
+	const unauthSnap = await fetchProviderQuota(
+		cfg,
+		undefined,
+		async (input) => {
+			const url = String(input);
+			if (url.endsWith("/admin/api/session")) {
+				return jsonResponse({ authenticated: false, authRequired: true });
+			}
+			if (url.endsWith("/admin/api/accounts")) {
+				accountsCalledWhenMissingSecret = true;
+			}
+			return jsonResponse({}, 401);
+		},
+		{ nowMs: NOW_MS },
+	);
+	assert.equal(accountsCalledWhenMissingSecret, false);
+	assert.equal(unauthSnap.status, "error");
+	assert.match(unauthSnap.errorMessage ?? "", /Admin password required/i);
+
+	// 6. Unsafe non-loopback http:// URL rejected before fetch
+	let unsafeFetchCalled = false;
+	const unsafeSnap = await fetchProviderQuota(
+		{ ...cfg, baseUrl: "http://example.com:18989" },
+		undefined,
+		async () => {
+			unsafeFetchCalled = true;
+			return jsonResponse({});
+		},
+		{ nowMs: NOW_MS },
+	);
+	assert.equal(unsafeFetchCalled, false);
+	assert.equal(unsafeSnap.status, "error");
+	assert.match(unsafeSnap.errorMessage ?? "", /insecure/i);
 });
