@@ -377,11 +377,30 @@ test("gemini-web2api multi-account card renders plan badges, overage credits, wo
 });
 
 test("gemini-app2api multi-account card renders tier summary, redacted email, model chips, telemetry, and windows with zero overflow", async (t) => {
+	let acc1CurrentPercent = 2;
+	let refreshPostCount = 0;
+	let refreshSawCsrf = false;
+	let refreshSawCookie = false;
 	const mockApp2Api = createServer((req, res) => {
 		res.setHeader("content-type", "application/json");
 		if (req.url === "/admin/api/session") {
 			res.setHeader("set-cookie", "gateway_admin=page-sess-cookie; HttpOnly; SameSite=Strict; Path=/admin");
 			res.end(JSON.stringify({ authenticated: true, csrf: "csrf-secret", authRequired: false }));
+			return;
+		}
+		if (req.method === "POST" && req.url === "/admin/api/accounts/quota-refresh") {
+			refreshPostCount += 1;
+			refreshSawCsrf = req.headers["x-csrf-token"] === "csrf-secret";
+			refreshSawCookie = req.headers.cookie === "gateway_admin=page-sess-cookie";
+			res.statusCode = 202;
+			res.end(JSON.stringify({ job: { id: "job-1", status: "running" }, reused: false }));
+			return;
+		}
+		if (req.method === "GET" && req.url === "/admin/api/accounts/quota-refresh/job-1") {
+			setTimeout(() => {
+				acc1CurrentPercent = 19;
+				res.end(JSON.stringify({ job: { id: "job-1", status: "completed", updated: 2, skipped: 0, failed: 0 } }));
+			}, 50);
 			return;
 		}
 		if (req.url === "/admin/api/accounts") {
@@ -420,7 +439,7 @@ test("gemini-app2api multi-account card renders tier summary, redacted email, mo
 									{
 										groupType: 1,
 										label: "Current usage",
-										providerPercent: 2,
+										providerPercent: acc1CurrentPercent,
 										percentMeaning: "used",
 										providerTimestamp: new Date(Date.now() + 3_600_000).toISOString(),
 									},
@@ -520,6 +539,15 @@ test("gemini-app2api multi-account card renders tier summary, redacted email, mo
 		assert.match(panelText, /95% OK/);
 		assert.match(panelText, /13\.9 KB/);
 		assert.match(panelText, /Idle/);
+
+		// Click per-provider refresh button and verify upstream quota-refresh job runs and updates DOM
+		await page.browser.click("[data-quota-refresh-provider]");
+		await page.browser.wait(
+			"(document.querySelector('[data-provider-quota-panel]')?.textContent ?? '').includes('Avg 10%')",
+		);
+		assert.equal(refreshPostCount, 1);
+		assert.equal(refreshSawCsrf, true);
+		assert.equal(refreshSawCookie, true);
 
 		const overflow = await page.browser.evaluate<{
 			docScrollW: number;

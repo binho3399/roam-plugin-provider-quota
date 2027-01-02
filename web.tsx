@@ -217,11 +217,18 @@ function QuotaPanel({
 								disabled={isBusy}
 								onClick={() => onRefresh()}
 								data-quota-refresh-all=""
+								data-quota-refreshing={isBusy && refreshingTarget === "all" ? "" : undefined}
 							>
-								<RefreshIcon
-									className={isBusy && refreshingTarget === "all" ? styles.spin : undefined}
+								<span
+									className={
+										isBusy && refreshingTarget === "all"
+											? `${styles.spinWrap} ${styles.spin}`
+											: styles.spinWrap
+									}
 									aria-hidden="true"
-								/>
+								>
+									<RefreshIcon aria-hidden="true" />
+								</span>
 								<span>{isBusy ? t("refreshing") : t("refreshAll")}</span>
 							</button>
 							<button

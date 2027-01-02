@@ -379,7 +379,6 @@ function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
 			signal.removeEventListener("abort", onAbort);
 			resolve();
 		}, ms);
-		timer.unref?.();
 		signal.addEventListener("abort", onAbort, { once: true });
 	});
 }
@@ -486,6 +485,12 @@ export async function fetchGeminiApp2ApiQuota(
 			return makeSnapshot(config, updatedAt, {
 				status: "error",
 				errorMessage: `Quota refresh unauthorized (HTTP ${refreshRes.status})`,
+			});
+		}
+		if (!refreshRes.ok && refreshRes.status !== 404 && refreshRes.status !== 405) {
+			return makeSnapshot(config, updatedAt, {
+				status: "error",
+				errorMessage: `Quota refresh failed (HTTP ${refreshRes.status})`,
 			});
 		}
 		if (refreshRes.ok) {

@@ -503,6 +503,11 @@
 	color: var(--semantic-color-text-secondary, GrayText);
 	font-variant-numeric: tabular-nums;
 }
+.spinWrap {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
 @keyframes quotaSpin {
 	to {
 		transform: rotate(360deg);

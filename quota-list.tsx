@@ -178,11 +178,18 @@ export function QuotaList({ state, busy, refreshingTarget, onRefresh, onAddFirst
 										disabled={busy}
 										onClick={() => onRefresh(provider.id)}
 										data-quota-refresh-provider={provider.id}
+										data-quota-refreshing={busy && refreshingTarget === provider.id ? "" : undefined}
 									>
-										<RefreshIcon
-											className={busy && refreshingTarget === provider.id ? styles.spin : undefined}
+										<span
+											className={
+												busy && refreshingTarget === provider.id
+													? `${styles.spinWrap} ${styles.spin}`
+													: styles.spinWrap
+											}
 											aria-hidden="true"
-										/>
+										>
+											<RefreshIcon aria-hidden="true" />
+										</span>
 									</button>
 								)}
 							</div>
