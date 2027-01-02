@@ -59,7 +59,7 @@ export function clampPollInterval(seconds: unknown): number {
 }
 
 export function migrateConfig(old: unknown, from: number): Static<typeof StoredConfig> {
-	if (from === 1 || from === 2 || from === 3 || from === 4) {
+	if (from === 1 || from === 2 || from === 3 || from === 4 || from === 5) {
 		const prev = (old !== null && typeof old === "object" ? old : {}) as Partial<Static<typeof StoredConfig>>;
 		return {
 			pollIntervalSeconds: clampPollInterval(prev.pollIntervalSeconds),
@@ -71,7 +71,7 @@ export function migrateConfig(old: unknown, from: number): Static<typeof StoredC
 
 const ConfigDocument = providerQuotaPlugin.document("config", {
 	schema: StoredConfig,
-	version: 5,
+	version: 6,
 	persist: true,
 	checkpointWhen: () => true,
 	initial: () => ({
@@ -213,7 +213,11 @@ export default defineFacet((host) => {
 			}
 		}
 
-		async function pollProviders(providerId: string | undefined, ctx: Context): Promise<QuotaState> {
+		async function pollProviders(
+			providerId: string | undefined,
+			ctx: Context,
+			options?: { readonly forceRefresh?: boolean },
+		): Promise<QuotaState> {
 			const cfg = stored.value;
 			const targets = providerId
 				? cfg.providers.filter((p) => p.id === providerId)
@@ -232,6 +236,7 @@ export default defineFacet((host) => {
 							const pub = toPublicProvider(record);
 							return await fetchProviderQuota(pub, secret, fetch, {
 								signal: ctx.abortSignal,
+								...(options?.forceRefresh !== undefined ? { forceRefresh: options.forceRefresh } : {}),
 							});
 						} catch (error) {
 							return {
@@ -305,7 +310,7 @@ export default defineFacet((host) => {
 
 		return {
 			quota: state,
-			refresh: async ({ providerId }, ctx) => pollProviders(providerId, ctx),
+			refresh: async ({ providerId }, ctx) => pollProviders(providerId, ctx, { forceRefresh: true }),
 			saveProvider: async (input, ctx) => {
 				const name = input.name.trim();
 				if (!name) throw invalid("args", "Provider name is required");

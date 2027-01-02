@@ -23,15 +23,13 @@ import {
 	OpenProviderQuotaCommand,
 	ProviderQuota,
 	type QuotaState,
-	type QuotaStatus,
 	RefreshProviderQuotaCommand,
 	type SaveProviderInput,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { providerQuotaPlugin } from "./plugin.ts";
 import styles from "./quota.module.css";
-import { aggregateStatus, lowestNumber } from "./quota-format.ts";
-import { dotClass, QuotaList } from "./quota-list.tsx";
+import { QuotaList } from "./quota-list.tsx";
 import { QuotaSettings } from "./quota-settings.tsx";
 
 const STATE_READ = ["quota"] as const;
@@ -43,28 +41,43 @@ export default defineFacet((_host, self) => {
 	pageHold(self, ProviderQuotaHold);
 });
 
-function summarizeChip(
-	state: QuotaState | undefined,
-	baseLabel: string,
-	errLabel: string,
-): { status: QuotaStatus; label: string } {
+type ChipConnectionStatus = "all" | "partial" | "none" | "idle";
+
+type ChipSummary = {
+	readonly connectionStatus: ChipConnectionStatus;
+	readonly active: number;
+	readonly total: number;
+};
+
+function summarizeChip(state: QuotaState | undefined): ChipSummary {
 	if (!state || state.providers.length === 0) {
-		return { status: "unknown", label: baseLabel };
+		return { connectionStatus: "idle", active: 0, total: 0 };
 	}
-	const enabledIds = new Set(state.providers.filter((p) => p.enabled).map((p) => p.id));
-	const activeSnapshots = state.snapshots.filter((s) => enabledIds.has(s.providerId));
-	if (activeSnapshots.length === 0) {
-		return { status: "unknown", label: baseLabel };
+	const snapshotById = new Map(state.snapshots.map((s) => [s.providerId, s]));
+	const total = state.providers.length;
+	let active = 0;
+	for (const provider of state.providers) {
+		if (!provider.enabled) continue;
+		const snap = snapshotById.get(provider.id);
+		if (snap && snap.status !== "error") {
+			active += 1;
+		}
 	}
-	const status = aggregateStatus(activeSnapshots.map((s) => s.status));
-	if (status === "error") {
-		return { status, label: `${baseLabel} · ${errLabel}` };
+	const connectionStatus: ChipConnectionStatus = active === total ? "all" : active > 0 ? "partial" : "none";
+	return { connectionStatus, active, total };
+}
+
+function chipDotClass(status: ChipConnectionStatus): string {
+	switch (status) {
+		case "all":
+			return styles.dotConnAll;
+		case "partial":
+			return styles.dotConnPartial;
+		case "none":
+			return styles.dotConnNone;
+		case "idle":
+			return styles.dotUnknown;
 	}
-	const lowestPct = lowestNumber(activeSnapshots.map((s) => s.remainingPct));
-	if (lowestPct !== undefined) {
-		return { status, label: `${baseLabel} · ${Math.round(lowestPct)}%` };
-	}
-	return { status, label: baseLabel };
 }
 
 function ProviderQuotaHold() {
@@ -78,13 +91,16 @@ function ProviderQuotaHold() {
 	const headingId = useId();
 	const { t } = useMessages(messages);
 	const [view, setView] = useState<"status" | "settings">("status");
+	const [refreshingTarget, setRefreshingTarget] = useState<string | "all" | null>(null);
 
 	useCommand(OpenProviderQuotaCommand, isOwner ? () => popup.onOpenChange(true) : undefined);
 	useCommand(RefreshProviderQuotaCommand, held ? () => action.run((ctx) => held.plain.refresh({}, ctx)) : undefined);
 
 	if (!isOwner) return null;
 
-	const chip = summarizeChip(state, t("chipLabel"), t("chipErr"));
+	const chip = summarizeChip(state);
+	const chipTitle =
+		chip.total > 0 ? `${t("panelTitle")} — ${t("chipActiveCount", chip.active, chip.total)}` : t("panelTitle");
 
 	return (
 		<TitleBarItem id={providerQuotaPlugin.id("status")}>
@@ -92,12 +108,17 @@ function ProviderQuotaHold() {
 				<Popover.Trigger
 					className={styles.chip}
 					data-provider-quota-chip=""
-					data-quota-status={chip.status}
-					aria-label={t("chipAriaLabel")}
-					title={t("panelTitle")}
+					data-quota-status={chip.connectionStatus}
+					aria-label={chipTitle}
+					title={chipTitle}
 				>
-					<span className={`${styles.dot} ${dotClass(chip.status)}`} aria-hidden="true" />
-					<span className={styles.chipLabel}>{chip.label}</span>
+					<span className={`${styles.dot} ${chipDotClass(chip.connectionStatus)}`} aria-hidden="true" />
+					<span className={styles.chipLabel}>{t("chipLabel")}</span>
+					{chip.total > 0 && (
+						<span className={styles.chipCount} data-quota-chip-count="">
+							{chip.active}/{chip.total}
+						</span>
+					)}
 				</Popover.Trigger>
 				<Popover.Portal>
 					<Popover.Positioner
@@ -115,10 +136,17 @@ function ProviderQuotaHold() {
 									view={view}
 									setView={setView}
 									pending={action.pending}
+									refreshingTarget={refreshingTarget}
 									error={action.error}
-									onRefresh={(providerId) => {
+									onRefresh={async (providerId) => {
 										if (!held) return;
-										void action.run((ctx) => held.plain.refresh(providerId ? { providerId } : {}, ctx));
+										const target = providerId ?? "all";
+										setRefreshingTarget(target);
+										try {
+											await action.run((ctx) => held.plain.refresh(providerId ? { providerId } : {}, ctx));
+										} finally {
+											setRefreshingTarget((cur) => (cur === target ? null : cur));
+										}
 									}}
 									onSaveProvider={async (input) => {
 										if (!held) return false;
@@ -149,6 +177,7 @@ type QuotaPanelProps = {
 	readonly view: "status" | "settings";
 	readonly setView: (view: "status" | "settings") => void;
 	readonly pending: boolean;
+	readonly refreshingTarget: string | "all" | null;
 	readonly error: string | undefined;
 	readonly onRefresh: (providerId?: string) => void;
 	readonly onSaveProvider: (input: SaveProviderInput) => Promise<boolean>;
@@ -162,6 +191,7 @@ function QuotaPanel({
 	view,
 	setView,
 	pending,
+	refreshingTarget,
 	error,
 	onRefresh,
 	onSaveProvider,
@@ -188,7 +218,10 @@ function QuotaPanel({
 								onClick={() => onRefresh()}
 								data-quota-refresh-all=""
 							>
-								<RefreshIcon aria-hidden="true" />
+								<RefreshIcon
+									className={isBusy && refreshingTarget === "all" ? styles.spin : undefined}
+									aria-hidden="true"
+								/>
 								<span>{isBusy ? t("refreshing") : t("refreshAll")}</span>
 							</button>
 							<button
@@ -220,6 +253,7 @@ function QuotaPanel({
 				<QuotaList
 					state={state}
 					busy={isBusy}
+					refreshingTarget={refreshingTarget}
 					onRefresh={onRefresh}
 					onAddFirst={() => {
 						setOpenFormOnSettings(true);

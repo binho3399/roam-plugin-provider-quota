@@ -5,6 +5,7 @@ import {
 	DEFAULT_ANTIGRAVITY_ACP_URL,
 	DEFAULT_GEMINI_APP2API_URL,
 	DEFAULT_GEMINI_WEB2API_URL,
+	DEFAULT_OPEN_DESIGN_URL,
 	type OpenAiAuthMode,
 	type ProviderAdapterType,
 	type QuotaStatus,
@@ -18,6 +19,7 @@ export const PROVIDER_ADAPTERS: readonly ProviderAdapterType[] = [
 	"gemini-web2api",
 	"gemini-app2api",
 	"antigravity-acp",
+	"open-design",
 	"custom-health",
 ];
 
@@ -28,6 +30,7 @@ export type AdapterLabelKey =
 	| "adapterGeminiWeb2Api"
 	| "adapterGeminiApp2Api"
 	| "adapterAntigravityAcp"
+	| "adapterOpenDesign"
 	| "adapterCustomHealth";
 
 export const ADAPTER_LABEL_KEYS: Record<ProviderAdapterType, AdapterLabelKey> = {
@@ -37,6 +40,7 @@ export const ADAPTER_LABEL_KEYS: Record<ProviderAdapterType, AdapterLabelKey> = 
 	"gemini-web2api": "adapterGeminiWeb2Api",
 	"gemini-app2api": "adapterGeminiApp2Api",
 	"antigravity-acp": "adapterAntigravityAcp",
+	"open-design": "adapterOpenDesign",
 	"custom-health": "adapterCustomHealth",
 };
 
@@ -81,6 +85,8 @@ export function defaultBaseUrlFor(adapter: ProviderAdapterType, authMode?: OpenA
 			return DEFAULT_GEMINI_APP2API_URL;
 		case "antigravity-acp":
 			return DEFAULT_ANTIGRAVITY_ACP_URL;
+		case "open-design":
+			return DEFAULT_OPEN_DESIGN_URL;
 		case "custom-health":
 			return "http://127.0.0.1:8083";
 	}

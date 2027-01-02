@@ -170,7 +170,7 @@ test("server facet: pi.secrets round-trip, clearSecret, deleteProvider, setPollI
 	}, context);
 });
 
-test("migrateConfig: v1, v2, v3, and v4 -> v5 preserve providers, clamp pollIntervalSeconds, fall back to default, and reject unsupported versions", () => {
+test("migrateConfig: v1, v2, v3, v4, and v5 -> v6 preserve providers, clamp pollIntervalSeconds, fall back to default, and reject unsupported versions", () => {
 	const providers = [
 		{
 			id: "p-1",
@@ -182,7 +182,7 @@ test("migrateConfig: v1, v2, v3, and v4 -> v5 preserve providers, clamp pollInte
 		},
 	];
 
-	for (const fromVersion of [1, 2, 3, 4]) {
+	for (const fromVersion of [1, 2, 3, 4, 5]) {
 		const clampedLow = migrateConfig({ pollIntervalSeconds: 3, providers }, fromVersion);
 		assert.equal(clampedLow.pollIntervalSeconds, MIN_POLL_INTERVAL_SECONDS);
 		assert.deepEqual(clampedLow.providers, providers);
@@ -320,5 +320,77 @@ test("server facet: saves gemini-app2api provider and polls accounts via session
 		assert.equal(snap?.status, "ok");
 		assert.equal(snap?.remainingPct, 85);
 		assert.equal(snap?.accounts?.[0]?.label, "u***@example.com");
+	}, context);
+});
+
+test("server facet: saves open-design provider with encrypted cookie secret and polls credits/me", async (t) => {
+	const sessionCookie = "__Secure-better-auth.session_token=secret-session-cookie-xyz";
+	const mockOpenDesign = createServer((req, res) => {
+		res.setHeader("content-type", "application/json");
+		if (req.headers.cookie !== sessionCookie) {
+			res.statusCode = 401;
+			res.end(JSON.stringify({ error: "unauthenticated" }));
+			return;
+		}
+		if (req.url === "/api/v1/workspaces/ws_test_1/credits/me") {
+			assert.equal(req.headers["x-vela-workspace-id"], "ws_test_1");
+			res.end(
+				JSON.stringify({
+					balanceUsd: "14.25",
+					codingPlan: {
+						tier: "pro",
+						windows: [
+							{
+								policyId: "pol-5h",
+								durationSeconds: 18000,
+								usedCredits: "500",
+								limitCredits: "2000",
+								remainingCredits: "1500",
+								resetsAt: "2027-01-02T19:00:00.000Z",
+							},
+						],
+					},
+				}),
+			);
+			return;
+		}
+		res.statusCode = 404;
+		res.end(JSON.stringify({ error: "not found" }));
+	});
+	await new Promise<void>((resolve) => mockOpenDesign.listen(0, "127.0.0.1", resolve));
+	t.after(() => new Promise<void>((resolve) => mockOpenDesign.close(() => resolve())));
+	const addr = mockOpenDesign.address();
+	assert.ok(addr && typeof addr === "object");
+	const openDesignUrl = `http://127.0.0.1:${addr.port}/cloud/dashboard?workspaceId=ws_test_1`;
+
+	const fixture = await mkdtemp(join(tmpdir(), "roam-provider-quota-opendesign-"));
+	t.after(() => rm(fixture, { recursive: true, force: true }));
+	await copyPluginFixture(fixture);
+	const srv = await testServer({ plugins: [fixture] }, context);
+	t.after(() => srv.close(context));
+
+	const me = await owner(srv, context);
+	const client = await srv.client(me, context);
+	await client.root(async (ctx) => {
+		const quota = await ctx.get(ProviderQuota, {});
+		const state = await quota.saveProvider(
+			{
+				name: "OpenDesign Cloud",
+				adapter: "open-design",
+				baseUrl: openDesignUrl,
+				enabled: true,
+				secret: sessionCookie,
+			},
+			ctx,
+		);
+		assert.equal(state.providers[0]?.adapter, "open-design");
+		assert.equal(state.providers[0]?.hasSecret, true);
+		const serialized = JSON.stringify(state);
+		assert.equal(serialized.includes(sessionCookie), false, "Cookie plaintext must never leak into QuotaState");
+		const snap = state.snapshots[0];
+		assert.equal(snap?.status, "ok");
+		assert.equal(snap?.planLabel, "Pro");
+		assert.equal(snap?.balanceUsd, 14.25);
+		assert.equal(snap?.remainingPct, 75);
 	}, context);
 });

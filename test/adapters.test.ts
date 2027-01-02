@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { createCipheriv, createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import test from "node:test";
 import {
 	assertSafeServerUrl,
+	decryptChromeCookieValue,
+	deriveChromeKey,
 	type FetchLike,
 	fetchAnthropicQuota,
 	fetchAntigravityAcpQuota,
@@ -16,8 +19,10 @@ import {
 	parseOpenAiAdminCosts,
 	parseOpenAiApiKeyBilling,
 	parseOpenAiOauthUsage,
+	parseOpenDesignCredits,
 	parseRadiusQuota,
 	redactLabel,
+	resolveOpenDesignTarget,
 } from "../adapters.ts";
 import { readLocalAnthropicAuth } from "../anthropic-auth.ts";
 import { DEFAULT_ANTHROPIC_URL, DEFAULT_ANTIGRAVITY_ACP_URL, type ProviderConfig } from "../contract.ts";
@@ -1797,4 +1802,445 @@ test("fetchGeminiApp2ApiQuota handles loopback session bootstrap, login with sec
 	assert.equal(unsafeFetchCalled, false);
 	assert.equal(unsafeSnap.status, "error");
 	assert.match(unsafeSnap.errorMessage ?? "", /insecure/i);
+});
+
+test("fetchGeminiApp2ApiQuota forceRefresh triggers upstream job, polls until completed, and falls back on 404", async () => {
+	const cfg = makeConfig({
+		adapter: "gemini-app2api",
+		name: "Gemini App2API",
+		baseUrl: "http://127.0.0.1:18989",
+		hasSecret: false,
+	});
+
+	// 1. forceRefresh: true -> POST /admin/api/accounts/quota-refresh + poll GET job + GET /admin/api/accounts
+	const calls: Array<{ method: string; path: string; redirect: string }> = [];
+	let jobPollCount = 0;
+	const refreshedSnap = await fetchProviderQuota(
+		cfg,
+		undefined,
+		async (input, init) => {
+			const url = new URL(String(input));
+			const method = init?.method ?? "GET";
+			const headers = new Headers(init?.headers);
+			calls.push({ method, path: url.pathname, redirect: init?.redirect ?? "" });
+
+			if (url.pathname === "/admin/api/session") {
+				return new Response(
+					JSON.stringify({ authenticated: true, csrf: "csrf-refresh-token", authRequired: false }),
+					{
+						status: 200,
+						headers: {
+							"content-type": "application/json",
+							"set-cookie": "gateway_admin=refresh-sess; HttpOnly; SameSite=Strict; Path=/admin",
+						},
+					},
+				);
+			}
+			if (url.pathname === "/admin/api/accounts/quota-refresh" && method === "POST") {
+				assert.equal(headers.get("x-csrf-token"), "csrf-refresh-token");
+				assert.equal(headers.get("origin"), "http://127.0.0.1:18989");
+				assert.equal(headers.get("sec-fetch-site"), "same-origin");
+				assert.equal(headers.get("cookie"), "gateway_admin=refresh-sess");
+				assert.equal(init?.body, JSON.stringify({ trigger: "manual" }));
+				return jsonResponse({ job: { id: "quota_refresh_job-1", status: "running" }, reused: false }, 202);
+			}
+			if (url.pathname === "/admin/api/accounts/quota-refresh/quota_refresh_job-1" && method === "GET") {
+				jobPollCount++;
+				assert.equal(headers.get("cookie"), "gateway_admin=refresh-sess");
+				assert.equal(headers.get("sec-fetch-site"), "same-origin");
+				return jsonResponse({
+					job: {
+						id: "quota_refresh_job-1",
+						status: jobPollCount >= 2 ? "completed" : "running",
+					},
+				});
+			}
+			if (url.pathname === "/admin/api/accounts" && method === "GET") {
+				return jsonResponse({
+					accounts: [
+						{
+							id: "acc-1",
+							label: "fresh@example.com",
+							enabled: true,
+							status: "ready",
+							authenticationStatus: "signed_in",
+							subscription: { tier: "pro" },
+							quota: {
+								usageRows: [
+									{ groupType: 1, label: "Current usage", providerPercent: 10, percentMeaning: "used" },
+								],
+							},
+						},
+					],
+				});
+			}
+			throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+		},
+		{ nowMs: NOW_MS, forceRefresh: true, refreshPollIntervalMs: 10, refreshWaitTimeoutMs: 1_000 },
+	);
+
+	assert.equal(jobPollCount, 2);
+	assert.deepEqual(calls, [
+		{ method: "GET", path: "/admin/api/session", redirect: "error" },
+		{ method: "POST", path: "/admin/api/accounts/quota-refresh", redirect: "error" },
+		{ method: "GET", path: "/admin/api/accounts/quota-refresh/quota_refresh_job-1", redirect: "error" },
+		{ method: "GET", path: "/admin/api/accounts/quota-refresh/quota_refresh_job-1", redirect: "error" },
+		{ method: "GET", path: "/admin/api/accounts", redirect: "error" },
+	]);
+	assert.equal(refreshedSnap.status, "ok");
+	assert.equal(refreshedSnap.remainingPct, 90);
+	assert.equal(refreshedSnap.accounts?.[0]?.label, "f***@example.com");
+
+	// 2. Default (forceRefresh unset) does NOT call POST /admin/api/accounts/quota-refresh
+	let postRefreshCalled = false;
+	const passiveSnap = await fetchProviderQuota(
+		cfg,
+		undefined,
+		async (input, init) => {
+			const url = new URL(String(input));
+			if (url.pathname === "/admin/api/session") {
+				return jsonResponse({ authenticated: true, csrf: "csrf-1" });
+			}
+			if (url.pathname === "/admin/api/accounts/quota-refresh") {
+				postRefreshCalled = true;
+			}
+			if (url.pathname === "/admin/api/accounts") {
+				return jsonResponse({ accounts: [] });
+			}
+			throw new Error(`Unexpected request: ${init?.method ?? "GET"} ${url.pathname}`);
+		},
+		{ nowMs: NOW_MS },
+	);
+	assert.equal(postRefreshCalled, false);
+	assert.equal(passiveSnap.status, "ok");
+
+	// 3. 404 on POST /admin/api/accounts/quota-refresh gracefully falls back to GET /admin/api/accounts
+	const fallbackSnap = await fetchProviderQuota(
+		cfg,
+		undefined,
+		async (input) => {
+			const url = new URL(String(input));
+			if (url.pathname === "/admin/api/session") {
+				return jsonResponse({ authenticated: true, csrf: "csrf-1" });
+			}
+			if (url.pathname === "/admin/api/accounts/quota-refresh") {
+				return jsonResponse({ error: "not found" }, 404);
+			}
+			if (url.pathname === "/admin/api/accounts") {
+				return jsonResponse({ accounts: [] });
+			}
+			throw new Error(`Unexpected request: ${url.pathname}`);
+		},
+		{ nowMs: NOW_MS, forceRefresh: true },
+	);
+	assert.equal(fallbackSnap.status, "ok");
+});
+
+test("resolveOpenDesignTarget maps dashboard/workspace URLs and rejects insecure hosts", () => {
+	assert.deepEqual(
+		resolveOpenDesignTarget("https://open-design.ai/cloud/dashboard?workspaceId=h2et55u7jj3nq2omb9m2vqlp"),
+		{
+			apiBase: "https://amr-api.open-design.ai",
+			workspaceId: "h2et55u7jj3nq2omb9m2vqlp",
+		},
+	);
+	assert.deepEqual(resolveOpenDesignTarget("https://www.open-design.ai/cloud/workspaces/ws_custom-123/credits/me"), {
+		apiBase: "https://amr-api.open-design.ai",
+		workspaceId: "ws_custom-123",
+	});
+	assert.deepEqual(resolveOpenDesignTarget("http://127.0.0.1:9090/api/v1/workspaces/current"), {
+		apiBase: "http://127.0.0.1:9090",
+	});
+	assert.throws(() => resolveOpenDesignTarget("http://open-design.ai/cloud/dashboard"), /insecure/i);
+	assert.throws(() => resolveOpenDesignTarget("http://example.com"), /insecure/i);
+});
+
+test("parseOpenDesignCredits normalizes codingPlan windows, string credits, wallet balance, and fundingCheck", () => {
+	const cfg = makeConfig({
+		adapter: "open-design",
+		name: "OpenDesign Cloud",
+		baseUrl: "https://amr-api.open-design.ai",
+		hasSecret: true,
+	});
+
+	const snap = parseOpenDesignCredits(
+		cfg,
+		{
+			data: {
+				apiWallet: {
+					balanceUsd: "12.50",
+					memberGrantBalanceUsd: "2.50",
+				},
+				codingPlan: {
+					tier: "pro",
+					windows: [
+						{
+							policyId: "pol-5h",
+							durationSeconds: 18000,
+							usedCredits: "1200",
+							limitCredits: "4000",
+							remainingCredits: "2800",
+							resetsAt: "2027-01-02T17:00:00.000Z",
+						},
+						{
+							policyId: "pol-weekly",
+							durationSeconds: 604800,
+							usedCredits: 25000,
+							limitCredits: 100000,
+							remainingCredits: 75000,
+							resetsAt: "2027-01-07T00:00:00.000Z",
+						},
+					],
+				},
+			},
+		},
+		NOW_MS,
+	);
+
+	assert.equal(snap.status, "ok");
+	assert.equal(snap.planLabel, "Pro");
+	assert.equal(snap.balanceUsd, 15);
+	assert.equal(snap.remainingPct, 70);
+	assert.equal(snap.resetAt, "2027-01-02T17:00:00.000Z");
+	assert.equal(snap.windows?.length, 2);
+	assert.deepEqual(snap.windows?.[0], {
+		id: "pol-5h",
+		label: "5h",
+		usedPct: 30,
+		remainingPct: 70,
+		used: 1200,
+		limit: 4000,
+		resetAt: "2027-01-02T17:00:00.000Z",
+	});
+	assert.equal(snap.windows?.[1]?.label, "Weekly");
+	assert.equal(snap.windows?.[1]?.remainingPct, 75);
+
+	const insufficientSnap = parseOpenDesignCredits(
+		cfg,
+		{ fundingCheck: "insufficient", nextFundingExpiryAt: "2027-01-03T00:00:00.000Z" },
+		NOW_MS,
+	);
+	assert.equal(insufficientSnap.status, "critical");
+	assert.equal(insufficientSnap.resetAt, "2027-01-03T00:00:00.000Z");
+});
+
+test("fetchOpenDesignQuota validates cookie, strips Cookie prefix, resolves current workspace, sends headers, and handles 401", async () => {
+	const cfg = makeConfig({
+		adapter: "open-design",
+		name: "OpenDesign Cloud",
+		baseUrl: "https://amr-api.open-design.ai",
+		hasSecret: true,
+	});
+
+	// 1. Missing secret -> delegates to local auth reader
+	const missingSnap = await fetchProviderQuota(cfg, undefined, async () => jsonResponse({}), {
+		nowMs: NOW_MS,
+		readOpenDesignLocalAuth: async () => ({
+			ok: false,
+			reason: "not_found",
+			message:
+				"No open-design.ai session cookie found in Chrome — sign in at open-design.ai/cloud or paste Cookie in Settings",
+		}),
+	});
+	assert.equal(missingSnap.status, "error");
+	assert.match(missingSnap.errorMessage ?? "", /No open-design\.ai session cookie found/);
+
+	// 2. Header injection rejected without network call
+	let fetchedOnInject = false;
+	const injectSnap = await fetchProviderQuota(
+		cfg,
+		"__Secure-better-auth.session_token=abc\r\nX-Evil: 1",
+		async () => {
+			fetchedOnInject = true;
+			return jsonResponse({});
+		},
+		{ nowMs: NOW_MS },
+	);
+	assert.equal(fetchedOnInject, false);
+	assert.equal(injectSnap.status, "error");
+	assert.match(injectSnap.errorMessage ?? "", /newline/i);
+
+	// 3. Strips 'Cookie:' prefix, resolves /workspaces/current, sends x-vela-workspace-id + redirect: error
+	const calls: Array<{ pathname: string; redirect: string; cookie: string; workspaceHeader: string | null }> = [];
+	const okSnap = await fetchProviderQuota(
+		cfg,
+		"Cookie: __Secure-better-auth.session_token=tok_live_123; theme=dark",
+		async (input, init) => {
+			const url = new URL(String(input));
+			const headers = new Headers(init?.headers);
+			calls.push({
+				pathname: url.pathname,
+				redirect: init?.redirect ?? "",
+				cookie: headers.get("cookie") ?? "",
+				workspaceHeader: headers.get("x-vela-workspace-id"),
+			});
+			if (url.pathname === "/api/v1/workspaces/current") {
+				return jsonResponse({ workspaceId: "ws_resolved_99" });
+			}
+			if (url.pathname === "/api/v1/workspaces/ws_resolved_99/credits/me") {
+				return jsonResponse({
+					balanceUsd: "8.40",
+					codingPlan: {
+						tier: "ultra",
+						windows: [
+							{
+								policyId: "p1",
+								durationSeconds: 18000,
+								usedCredits: "100",
+								limitCredits: "1000",
+								remainingCredits: "900",
+								resetsAt: "2027-01-02T18:00:00.000Z",
+							},
+						],
+					},
+				});
+			}
+			throw new Error(`Unexpected path: ${url.pathname}`);
+		},
+		{ nowMs: NOW_MS },
+	);
+
+	assert.equal(okSnap.status, "ok");
+	assert.equal(okSnap.planLabel, "Ultra");
+	assert.equal(okSnap.balanceUsd, 8.4);
+	assert.equal(okSnap.remainingPct, 90);
+	assert.deepEqual(calls, [
+		{
+			pathname: "/api/v1/workspaces/current",
+			redirect: "error",
+			cookie: "__Secure-better-auth.session_token=tok_live_123; theme=dark",
+			workspaceHeader: null,
+		},
+		{
+			pathname: "/api/v1/workspaces/ws_resolved_99/credits/me",
+			redirect: "error",
+			cookie: "__Secure-better-auth.session_token=tok_live_123; theme=dark",
+			workspaceHeader: "ws_resolved_99",
+		},
+	]);
+	assert.equal(JSON.stringify(okSnap).includes("tok_live_123"), false);
+
+	// 4. Dashboard URL with ?workspaceId=... skips /workspaces/current and handles 401
+	let currentCalled = false;
+	const unauthSnap = await fetchProviderQuota(
+		{ ...cfg, baseUrl: "https://open-design.ai/cloud/dashboard?workspaceId=ws_direct_7" },
+		"__Secure-better-auth.session_token=expired",
+		async (input) => {
+			const url = new URL(String(input));
+			if (url.pathname === "/api/v1/workspaces/current") currentCalled = true;
+			if (url.pathname === "/api/v1/workspaces/ws_direct_7/credits/me") {
+				return jsonResponse({ error: "unauthorized" }, 401);
+			}
+			throw new Error(`Unexpected path: ${url.pathname}`);
+		},
+		{ nowMs: NOW_MS },
+	);
+	assert.equal(currentCalled, false);
+	assert.equal(unauthSnap.status, "error");
+	assert.match(unauthSnap.errorMessage ?? "", /OpenDesign session expired or unauthorized \(HTTP 401\)/);
+});
+
+test("deriveChromeKey and decryptChromeCookieValue handle v10/v11, meta version >= 24 host hash prefix, and invalid values", () => {
+	const key = deriveChromeKey("test-safe-storage-password");
+	assert.equal(key.length, 16);
+	const iv = Buffer.alloc(16, 0x20);
+
+	const encrypt = (prefix: "v10" | "v11", payload: Buffer): Uint8Array => {
+		const cipher = createCipheriv("aes-128-cbc", key, iv);
+		const enc = Buffer.concat([cipher.update(payload), cipher.final()]);
+		return Buffer.concat([Buffer.from(prefix, "ascii"), enc]);
+	};
+
+	// dbMetaVersion < 24: no SHA-256(hostKey) prefix
+	const v20Enc = encrypt("v10", Buffer.from("session_abc_123", "utf8"));
+	assert.equal(decryptChromeCookieValue(v20Enc, key, ".open-design.ai", 20), "session_abc_123");
+
+	// dbMetaVersion >= 24: strips 32-byte SHA-256(hostKey) prefix
+	const hostHash = createHash("sha256").update(".open-design.ai").digest();
+	const v24Enc = encrypt("v11", Buffer.concat([hostHash, Buffer.from("session_v24_xyz", "utf8")]));
+	assert.equal(decryptChromeCookieValue(v24Enc, key, ".open-design.ai", 24), "session_v24_xyz");
+
+	// Wrong prefix or CR/LF/NUL rejected
+	assert.equal(decryptChromeCookieValue(Buffer.from("v99bad"), key, ".open-design.ai", 24), undefined);
+	const crlfEnc = encrypt("v10", Buffer.from("bad\r\nvalue", "utf8"));
+	assert.equal(decryptChromeCookieValue(crlfEnc, key, ".open-design.ai", 20), undefined);
+	const nulEnc = encrypt("v10", Buffer.from("bad\x00value", "utf8"));
+	assert.equal(decryptChromeCookieValue(nulEnc, key, ".open-design.ai", 20), undefined);
+});
+
+test("fetchOpenDesignQuota auto-reads local Chrome cookies via readOpenDesignLocalAuth when secret is blank", async () => {
+	const cfg = makeConfig({
+		adapter: "open-design",
+		name: "OpenDesign Cloud",
+		baseUrl: "https://open-design.ai/cloud/dashboard?workspaceId=ws_auto_1",
+		hasSecret: false,
+	});
+
+	// 1. Success via auto-read
+	let seenCookie = "";
+	const okSnap = await fetchProviderQuota(
+		cfg,
+		undefined,
+		async (input, init) => {
+			const url = new URL(String(input));
+			seenCookie = new Headers(init?.headers).get("cookie") ?? "";
+			if (url.pathname === "/api/v1/workspaces/ws_auto_1/credits/me") {
+				return jsonResponse({
+					balanceUsd: "5.00",
+					codingPlan: {
+						tier: "pro",
+						windows: [
+							{
+								policyId: "p1",
+								durationSeconds: 18000,
+								usedCredits: "200",
+								limitCredits: "1000",
+								remainingCredits: "800",
+								resetsAt: "2027-01-02T18:00:00.000Z",
+							},
+						],
+					},
+				});
+			}
+			throw new Error(`Unexpected path: ${url.pathname}`);
+		},
+		{
+			nowMs: NOW_MS,
+			readOpenDesignLocalAuth: async () => ({
+				ok: true,
+				cookieHeader: "__Secure-better-auth.session_token=auto_tok_999",
+				source: "Google Chrome (Default)",
+			}),
+		},
+	);
+	assert.equal(okSnap.status, "ok");
+	assert.equal(okSnap.remainingPct, 80);
+	assert.equal(okSnap.balanceUsd, 5);
+	assert.equal(seenCookie, "__Secure-better-auth.session_token=auto_tok_999");
+
+	// 2. permission_denied surfaces actionable message
+	const permSnap = await fetchProviderQuota(cfg, "   ", async () => jsonResponse({}), {
+		nowMs: NOW_MS,
+		readOpenDesignLocalAuth: async () => ({
+			ok: false,
+			reason: "permission_denied",
+			message:
+				"Cannot auto-read Chrome cookies (macOS Full Disk Access required for Pi) — grant Full Disk Access in System Settings or paste Cookie in Settings",
+		}),
+	});
+	assert.equal(permSnap.status, "error");
+	assert.match(permSnap.errorMessage ?? "", /Full Disk Access/);
+
+	// 3. not_found surfaces actionable message
+	const notFoundSnap = await fetchProviderQuota(cfg, undefined, async () => jsonResponse({}), {
+		nowMs: NOW_MS,
+		readOpenDesignLocalAuth: async () => ({
+			ok: false,
+			reason: "not_found",
+			message:
+				"No open-design.ai session cookie found in Chrome — sign in at open-design.ai/cloud or paste Cookie in Settings",
+		}),
+	});
+	assert.equal(notFoundSnap.status, "error");
+	assert.match(notFoundSnap.errorMessage ?? "", /No open-design\.ai session cookie found/);
 });

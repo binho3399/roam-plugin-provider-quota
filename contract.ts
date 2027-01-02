@@ -27,6 +27,7 @@ export const DEFAULT_GEMINI_APP2API_URL = "http://127.0.0.1:18989";
 export const DEFAULT_GEMINI_ADMIN_TOKEN_PATH = "~/.gemini-web2api-go/admin-token.txt";
 export const DEFAULT_ANTIGRAVITY_ACP_URL = "local://antigravity-acp";
 export const DEFAULT_ANTHROPIC_URL = "https://api.anthropic.com";
+export const DEFAULT_OPEN_DESIGN_URL = "https://amr-api.open-design.ai";
 
 export const QuotaStatus = union([lit("ok"), lit("warn"), lit("critical"), lit("error"), lit("unknown")]);
 export type QuotaStatus = Static<typeof QuotaStatus>;
@@ -49,6 +50,7 @@ export const ProviderAdapterType = union([
 	lit("gemini-web2api"),
 	lit("gemini-app2api"),
 	lit("antigravity-acp"),
+	lit("open-design"),
 	lit("custom-health"),
 ]);
 export type ProviderAdapterType = Static<typeof ProviderAdapterType>;

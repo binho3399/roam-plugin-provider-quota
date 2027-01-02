@@ -121,8 +121,12 @@ test("Title Bar chip, popover status, refresh, settings CRUD, poll validation, a
 		);
 		await page.browser.click('[data-quota-provider-form] button[type="submit"]');
 		await page.browser.wait(
-			"(document.querySelector('[data-provider-quota-chip]')?.textContent ?? '').includes('75%')",
+			"document.querySelector('[data-provider-quota-chip]')?.getAttribute('data-quota-status') === 'all'",
 		);
+		const chipCount = await page.browser.evaluate<string>(
+			"(document.querySelector('[data-quota-chip-count]')?.textContent ?? '').trim()",
+		);
+		assert.equal(chipCount, "1/1");
 
 		// Return to Status view, check provider card & 60s poll interval, then trigger Refresh.
 		await page.browser.click("[data-quota-back-btn]");
@@ -137,7 +141,7 @@ test("Title Bar chip, popover status, refresh, settings CRUD, poll validation, a
 		remainingPct = 40;
 		await page.browser.click("[data-quota-refresh-all]");
 		await page.browser.wait(
-			"(document.querySelector('[data-provider-quota-chip]')?.textContent ?? '').includes('40%')",
+			"(document.querySelector('[data-provider-quota-panel]')?.textContent ?? '').includes('40%')",
 		);
 
 		// Verify zero horizontal overflow on document and popover.
@@ -176,10 +180,10 @@ test("Title Bar chip, popover status, refresh, settings CRUD, poll validation, a
 			"(document.querySelector('[data-quota-settings-view]')?.textContent ?? '').includes('Renamed Gemini Proxy')",
 		);
 
-		// Settings: Toggle provider disabled -> chip drops percentage.
+		// Settings: Toggle provider disabled -> chip shows 0/1 active and connection status 'none'.
 		await page.browser.click("[data-quota-toggle]");
 		await page.browser.wait(
-			"!(document.querySelector('[data-provider-quota-chip]')?.textContent ?? '').includes('40%')",
+			"document.querySelector('[data-provider-quota-chip]')?.getAttribute('data-quota-status') === 'none' && (document.querySelector('[data-quota-chip-count]')?.textContent ?? '').trim() === '0/1'",
 		);
 
 		// Settings: Delete provider -> returns to empty state.

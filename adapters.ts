@@ -19,6 +19,8 @@ import { fetchAntigravityAcpQuota } from "./antigravity-acp.ts";
 import type { OpenAiAuthMode, ProviderConfig, ProviderQuotaSnapshot, QuotaStatus, QuotaWindow } from "./contract.ts";
 import { fetchGeminiApp2ApiQuota } from "./gemini-app2api.ts";
 import { fetchGeminiWeb2Api } from "./gemini-web2api.ts";
+import { fetchOpenDesignQuota } from "./open-design.ts";
+import type { LocalOpenDesignAuthResult } from "./open-design-auth.ts";
 import { type LocalOpenAiCodexAuth, readLocalOpenAiCodexAuth } from "./openai-codex-auth.ts";
 import {
 	defaultBaseUrlFor,
@@ -33,6 +35,8 @@ export { fetchAnthropicQuota, parseAnthropicUsage } from "./anthropic.ts";
 export { fetchAntigravityAcpQuota } from "./antigravity-acp.ts";
 export { fetchGeminiApp2ApiQuota, parseGeminiApp2ApiAccounts, redactLabel } from "./gemini-app2api.ts";
 export { assertSafeServerUrl, inferPlanLabel, mapTierToPlanLabel, parseGeminiWeb2ApiQuota } from "./gemini-web2api.ts";
+export { fetchOpenDesignQuota, parseOpenDesignCredits, resolveOpenDesignTarget } from "./open-design.ts";
+export { decryptChromeCookieValue, deriveChromeKey, readLocalOpenDesignAuth } from "./open-design-auth.ts";
 export {
 	aggregateStatus,
 	defaultBaseUrlFor,
@@ -46,9 +50,13 @@ export type FetchQuotaOptions = {
 	readonly nowMs?: number;
 	readonly signal?: AbortSignal;
 	readonly timeoutMs?: number;
+	readonly forceRefresh?: boolean;
+	readonly refreshPollIntervalMs?: number;
+	readonly refreshWaitTimeoutMs?: number;
 	readonly readToken?: (tokenPath: string) => string;
 	readonly readOpenAiLocalAuth?: () => LocalOpenAiCodexAuth | undefined;
 	readonly readAnthropicLocalAuth?: () => Promise<LocalAnthropicAuth | undefined>;
+	readonly readOpenDesignLocalAuth?: () => Promise<LocalOpenDesignAuthResult>;
 	readonly execAgy?: () => Promise<string>;
 	readonly readAntigravitySignal?: () => unknown;
 };
@@ -609,6 +617,13 @@ export async function fetchProviderQuota(
 					...(options?.signal ? { signal: options.signal } : {}),
 					...(options?.execAgy ? { execAgy: options.execAgy } : {}),
 					...(options?.readAntigravitySignal ? { readSignal: options.readAntigravitySignal } : {}),
+				});
+			case "open-design":
+				return await fetchOpenDesignQuota(config, secret, fetchFn, {
+					...(options?.nowMs !== undefined ? { nowMs: options.nowMs } : {}),
+					...(options?.signal ? { signal: options.signal } : {}),
+					...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+					...(options?.readOpenDesignLocalAuth ? { readLocalAuth: options.readOpenDesignLocalAuth } : {}),
 				});
 			case "custom-health":
 				return await fetchCustomHealth(config, secret, fetchFn, options);

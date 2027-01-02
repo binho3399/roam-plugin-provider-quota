@@ -33,6 +33,8 @@ import {
 } from "./quota-format.ts";
 
 export const GEMINI_APP2API_TIMEOUT_MS = 20_000;
+const DEFAULT_REFRESH_POLL_INTERVAL_MS = 400;
+const DEFAULT_REFRESH_WAIT_TIMEOUT_MS = 15_000;
 
 const TRACKED_MODEL_IDS = ["gemini-neon", "gemini-carbon", "gemini-helium", "gemini-auto"] as const;
 const MAX_DATE_EPOCH_MS = 8.64e15;
@@ -42,6 +44,9 @@ export type GeminiApp2ApiFetchOptions = {
 	readonly nowMs?: number;
 	readonly signal?: AbortSignal;
 	readonly timeoutMs?: number;
+	readonly forceRefresh?: boolean;
+	readonly refreshPollIntervalMs?: number;
+	readonly refreshWaitTimeoutMs?: number;
 };
 
 /** Redacts email local-parts (e.g. "alice.smith@gmail.com" -> "a***@gmail.com") and trims labels. */
@@ -363,6 +368,22 @@ export function parseGeminiApp2ApiAccounts(
 	});
 }
 
+function sleepAbortable(ms: number, signal: AbortSignal): Promise<void> {
+	if (signal.aborted || ms <= 0) return Promise.resolve();
+	return new Promise((resolve) => {
+		const onAbort = () => {
+			clearTimeout(timer);
+			resolve();
+		};
+		const timer = setTimeout(() => {
+			signal.removeEventListener("abort", onAbort);
+			resolve();
+		}, ms);
+		timer.unref?.();
+		signal.addEventListener("abort", onAbort, { once: true });
+	});
+}
+
 /** Fetches quota from a local or HTTPS gemini-app2api instance using in-memory session cookie auth. */
 export async function fetchGeminiApp2ApiQuota(
 	config: ProviderConfig,
@@ -383,7 +404,12 @@ export async function fetchGeminiApp2ApiQuota(
 		});
 	}
 
-	const signal = makeSignal(options, GEMINI_APP2API_TIMEOUT_MS);
+	const waitTimeoutMs = Math.max(0, options?.refreshWaitTimeoutMs ?? DEFAULT_REFRESH_WAIT_TIMEOUT_MS);
+	const defaultTimeoutMs = options?.forceRefresh
+		? Math.max(GEMINI_APP2API_TIMEOUT_MS, waitTimeoutMs + 5_000)
+		: GEMINI_APP2API_TIMEOUT_MS;
+	const signal = makeSignal(options, defaultTimeoutMs);
+	const origin = new URL(baseUrl).origin;
 
 	// 1. Bootstrap or inspect admin session cookie (kept strictly in-memory for this request).
 	const sessionRes = await fetchImpl(`${baseUrl}/admin/api/session`, {
@@ -404,6 +430,7 @@ export async function fetchGeminiApp2ApiQuota(
 	let cookiePair = extractGatewayAdminCookie(sessionRes.headers);
 	const sessionBody = asRecord(await readJsonSafe(sessionRes));
 	const authenticated = sessionBody?.authenticated === true;
+	let csrf = asString(sessionBody?.csrf);
 	const trimmedSecret = secret?.trim();
 
 	if (!authenticated && trimmedSecret) {
@@ -412,7 +439,7 @@ export async function fetchGeminiApp2ApiQuota(
 			headers: {
 				"Content-Type": "application/json",
 				Accept: "application/json",
-				Origin: new URL(baseUrl).origin,
+				Origin: origin,
 				"Sec-Fetch-Site": "same-origin",
 			},
 			body: JSON.stringify({ password: trimmedSecret }),
@@ -427,11 +454,71 @@ export async function fetchGeminiApp2ApiQuota(
 				errorMessage: `Admin login failed (HTTP ${loginRes.status})`,
 			});
 		}
+		const loginBody = asRecord(await readJsonSafe(loginRes));
+		const loginCsrf = asString(loginBody?.csrf);
+		if (loginCsrf) csrf = loginCsrf;
 	} else if (!authenticated && !trimmedSecret) {
 		return makeSnapshot(config, updatedAt, {
 			status: "error",
 			errorMessage: "Admin password required",
 		});
+	}
+
+	// 2. When explicitly requested, trigger upstream quota refresh and wait for the job to finish.
+	if (options?.forceRefresh === true) {
+		const refreshHeaders: Record<string, string> = {
+			"Content-Type": "application/json",
+			Accept: "application/json",
+			Origin: origin,
+			"Sec-Fetch-Site": "same-origin",
+		};
+		if (cookiePair) refreshHeaders.Cookie = cookiePair;
+		if (csrf) refreshHeaders["X-CSRF-Token"] = csrf;
+
+		const refreshRes = await fetchImpl(`${baseUrl}/admin/api/accounts/quota-refresh`, {
+			method: "POST",
+			headers: refreshHeaders,
+			body: JSON.stringify({ trigger: "manual" }),
+			redirect: "error",
+			signal,
+		});
+		if (refreshRes.status === 401 || refreshRes.status === 403) {
+			return makeSnapshot(config, updatedAt, {
+				status: "error",
+				errorMessage: `Quota refresh unauthorized (HTTP ${refreshRes.status})`,
+			});
+		}
+		if (refreshRes.ok) {
+			const refreshBody = asRecord(await readJsonSafe(refreshRes));
+			const job = asRecord(refreshBody?.job);
+			const jobId = asString(job?.id);
+			let jobStatus = asString(job?.status);
+			const pollIntervalMs = Math.max(10, options.refreshPollIntervalMs ?? DEFAULT_REFRESH_POLL_INTERVAL_MS);
+			const waitStartMs = Date.now();
+			const pollHeaders: Record<string, string> = {
+				"Sec-Fetch-Site": "same-origin",
+				Accept: "application/json",
+			};
+			if (cookiePair) pollHeaders.Cookie = cookiePair;
+
+			while (jobId && jobStatus === "running" && Date.now() - waitStartMs < waitTimeoutMs && !signal.aborted) {
+				await sleepAbortable(pollIntervalMs, signal);
+				if (signal.aborted) break;
+				const pollRes = await fetchImpl(
+					`${baseUrl}/admin/api/accounts/quota-refresh/${encodeURIComponent(jobId)}`,
+					{
+						method: "GET",
+						headers: pollHeaders,
+						redirect: "error",
+						signal,
+					},
+				);
+				if (!pollRes.ok) break;
+				const pollBody = asRecord(await readJsonSafe(pollRes));
+				const polledJob = asRecord(pollBody?.job);
+				jobStatus = asString(polledJob?.status);
+			}
+		}
 	}
 
 	const accountsHeaders: Record<string, string> = {

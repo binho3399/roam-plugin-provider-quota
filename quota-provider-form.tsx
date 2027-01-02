@@ -7,6 +7,7 @@ import {
 	DEFAULT_GEMINI_ADMIN_TOKEN_PATH,
 	DEFAULT_GEMINI_APP2API_URL,
 	DEFAULT_GEMINI_WEB2API_URL,
+	DEFAULT_OPEN_DESIGN_URL,
 	type OpenAiAuthMode,
 	type ProviderAdapterType,
 	type ProviderConfig,
@@ -20,7 +21,8 @@ type SecretPlaceholderKey =
 	| "secretPlaceholderNew"
 	| "secretPlaceholderOptional"
 	| "secretPlaceholderOauthAuto"
-	| "secretPlaceholderAdminPassword";
+	| "secretPlaceholderAdminPassword"
+	| "secretPlaceholderSessionCookie";
 
 type AdapterFormCapabilities = {
 	readonly showBaseUrl: boolean;
@@ -91,6 +93,15 @@ const ADAPTER_FORM_CAPABILITIES: Record<ProviderAdapterType, AdapterFormCapabili
 		supportsAdminTokenPath: false,
 		supportsSecret: false,
 		secretPlaceholder: "secretPlaceholderNew",
+	},
+	"open-design": {
+		showBaseUrl: true,
+		resetBaseUrl: DEFAULT_OPEN_DESIGN_URL,
+		supportsAuthMode: false,
+		supportsCheckQuota: false,
+		supportsAdminTokenPath: false,
+		supportsSecret: true,
+		secretPlaceholder: "secretPlaceholderSessionCookie",
 	},
 	"custom-health": {
 		showBaseUrl: true,
@@ -317,6 +328,11 @@ export function QuotaProviderForm({ provider, busy, onSave, onCancel }: QuotaPro
 						{capabilities.oauthSecretHint === "anthropic" && (
 							<span className={styles.muted} data-quota-anthropic-hint="">
 								{t("anthropicOauthAutoHint")}
+							</span>
+						)}
+						{draft.adapter === "open-design" && (
+							<span className={styles.muted} data-quota-opendesign-hint="">
+								{t("openDesignHint")}
 							</span>
 						)}
 					</div>

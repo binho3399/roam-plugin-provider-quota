@@ -8,6 +8,7 @@ import {
 	DEFAULT_GEMINI_ADMIN_TOKEN_PATH,
 	DEFAULT_GEMINI_APP2API_URL,
 	DEFAULT_GEMINI_WEB2API_URL,
+	DEFAULT_OPEN_DESIGN_URL,
 	DEFAULT_POLL_INTERVAL_SECONDS,
 	MAX_POLL_INTERVAL_SECONDS,
 	MIN_POLL_INTERVAL_SECONDS,
@@ -26,7 +27,8 @@ type QuickAddLabelKey =
 	| "quickAddAnthropic"
 	| "quickAddGeminiWeb2Api"
 	| "quickAddGeminiApp2Api"
-	| "quickAddAntigravityAcp";
+	| "quickAddAntigravityAcp"
+	| "quickAddOpenDesign";
 
 type QuickAddPreset = {
 	readonly key: string;
@@ -35,7 +37,8 @@ type QuickAddPreset = {
 		| { readonly "data-quota-quick-add-anthropic": "" }
 		| { readonly "data-quota-quick-add-gemini": "" }
 		| { readonly "data-quota-quick-add-gemini-app2api": "" }
-		| { readonly "data-quota-quick-add-antigravity-acp": "" };
+		| { readonly "data-quota-quick-add-antigravity-acp": "" }
+		| { readonly "data-quota-quick-add-open-design": "" };
 	readonly labelKey: QuickAddLabelKey;
 	readonly isConfigured: (provider: ProviderConfig) => boolean;
 	readonly input: SaveProviderInput;
@@ -101,6 +104,18 @@ const QUICK_ADD_PRESETS: readonly QuickAddPreset[] = [
 			name: "Antigravity ACP",
 			adapter: "antigravity-acp",
 			baseUrl: DEFAULT_ANTIGRAVITY_ACP_URL,
+			enabled: true,
+		},
+	},
+	{
+		key: "open-design",
+		dataAttrs: { "data-quota-quick-add-open-design": "" },
+		labelKey: "quickAddOpenDesign",
+		isConfigured: (p) => p.adapter === "open-design",
+		input: {
+			name: "OpenDesign Cloud",
+			adapter: "open-design",
+			baseUrl: DEFAULT_OPEN_DESIGN_URL,
 			enabled: true,
 		},
 	},

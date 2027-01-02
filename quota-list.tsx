@@ -118,11 +118,12 @@ function QuotaWindowsList({
 export type QuotaListProps = {
 	readonly state: QuotaState | undefined;
 	readonly busy: boolean;
+	readonly refreshingTarget?: string | "all" | null;
 	readonly onRefresh: (providerId?: string) => void;
 	readonly onAddFirst: () => void;
 };
 
-export function QuotaList({ state, busy, onRefresh, onAddFirst }: QuotaListProps) {
+export function QuotaList({ state, busy, refreshingTarget, onRefresh, onAddFirst }: QuotaListProps) {
 	const { t } = useMessages(messages);
 
 	if (!state) {
@@ -178,7 +179,10 @@ export function QuotaList({ state, busy, onRefresh, onAddFirst }: QuotaListProps
 										onClick={() => onRefresh(provider.id)}
 										data-quota-refresh-provider={provider.id}
 									>
-										<RefreshIcon aria-hidden="true" />
+										<RefreshIcon
+											className={busy && refreshingTarget === provider.id ? styles.spin : undefined}
+											aria-hidden="true"
+										/>
 									</button>
 								)}
 							</div>
